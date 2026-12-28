@@ -4,6 +4,34 @@
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <title>格式转换工具</title>
+    <script>
+        // 统一给后端 API 请求注入本机访问令牌：后端 /api/** 与 /pdf/record/**
+        // 均要求 X-PDFUtil-Token，逐个 fetch 手写容易漏，故在此全局包装。
+        (function () {
+            const nativeFetch = window.fetch.bind(window);
+            let tokenPromise = null;
+            function localToken() {
+                if (!tokenPromise) {
+                    tokenPromise = (window.electronAPI && window.electronAPI.getLocalToken)
+                        ? window.electronAPI.getLocalToken().catch(() => null)
+                        : Promise.resolve(null);
+                }
+                return tokenPromise;
+            }
+            window.fetch = async function (input, init) {
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+                if (url.includes('/api/') || url.includes('/pdf/record')) {
+                    const token = await localToken();
+                    if (token) {
+                        const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input.headers) || {});
+                        if (!headers.has('X-PDFUtil-Token')) headers.set('X-PDFUtil-Token', token);
+                        init = Object.assign({}, init, { headers });
+                    }
+                }
+                return nativeFetch(input, init);
+            };
+        })();
+    </script>
     <script src="./assets/js/tailwind.min.js"></script>
     <link rel="stylesheet" href="./assets/fonts.css"/>
     <script id="tailwind-config">
@@ -2261,7 +2289,17 @@ function renderQc() {
 
             const ext = activeArchiveFile.name.split('.').pop().toLowerCase();
             if (activeArchiveFile.path) {
-                archivePreviewImage.src = `${API_BASE}/api/pdf/archive-preview?path=${encodeURIComponent(activeArchiveFile.path)}&page=${archiveCurrentPage}&_=${Date.now()}`;
+                // 预览接口需令牌，img 直链带不了请求头，改为 fetch 后转 objectURL
+                fetch(`${API_BASE}/api/pdf/archive-preview?path=${encodeURIComponent(activeArchiveFile.path)}&page=${archiveCurrentPage}&_=${Date.now()}`)
+                    .then(resp => { if (!resp.ok) throw new Error('预览加载失败'); return resp.blob(); })
+                    .then(blob => {
+                        archiveObjectUrl = URL.createObjectURL(blob);
+                        archivePreviewImage.src = archiveObjectUrl;
+                    })
+                    .catch(() => {
+                        archivePreviewStage.classList.add('hidden');
+                        archivePreviewEmpty.classList.remove('hidden');
+                    });
             } else if (activeArchiveFile.file && ['jpg', 'jpeg', 'png', 'bmp'].includes(ext)) {
                 archiveObjectUrl = URL.createObjectURL(activeArchiveFile.file);
                 archivePreviewImage.src = archiveObjectUrl;

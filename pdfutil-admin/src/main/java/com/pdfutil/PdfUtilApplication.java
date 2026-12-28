@@ -104,7 +104,7 @@ public class PdfUtilApplication {
             System.setProperty("pdfutil.license.public-key", licensePublicKey.trim());
         }
         System.setProperty("pdfutil.license.legacy-enabled",
-                env.getProperty("pdfutil.license.legacy-enabled", "true"));
+                env.getProperty("pdfutil.license.legacy-enabled", "false"));
 
         // 设置DPI系统属性
         System.setProperty("pdf.adaptive.dpi", String.valueOf(adaptiveDpi));

@@ -44,14 +44,14 @@ java LicenseGenerator keygen
 pdfutil:
   license:
     public-key: <license-public.txt 的内容，一整行>
-    legacy-enabled: true
+    legacy-enabled: false  # 默认关闭旧码；仅存量换发过渡期临时设 true
 ```
 
 方式 B：环境变量（适合打包脚本注入，不改仓库文件）
 
 ```bash
 PDFUTIL_LICENSE_PUBLIC_KEY=<公钥内容>
-PDFUTIL_LICENSE_LEGACY_ENABLED=true
+PDFUTIL_LICENSE_LEGACY_ENABLED=false
 ```
 
 未配置公钥时：新版码校验会明确报错「未配置授权公钥」；旧码过渡校验不受影响。
@@ -95,7 +95,7 @@ curl -X POST http://127.0.0.1:8139/api/license/generate \
 
 ## 五、存量用户换码与关闭旧码
 
-1. 先发布带公钥配置的新版客户端（`legacy-enabled` 保持 `true`），
+1. 旧码默认已关闭。如需过渡期，先发布带公钥配置且 `legacy-enabled` 临时设为 `true` 的客户端，
    存量旧码仍可激活，日志会警告提示换发。
 2. 给存量用户逐个换发 V2 码（MAC 不变即可）。
 3. 确认全部换完后，把 `legacy-enabled` 设为 `false`
