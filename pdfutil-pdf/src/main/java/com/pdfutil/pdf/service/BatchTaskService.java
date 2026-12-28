@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -484,8 +485,11 @@ public class BatchTaskService {
         });
         ExecutorCompletionService<BatchTask.FileItem> completion =
                 new ExecutorCompletionService<>(filePool);
-        // 在途文件名（小写）：同名文件可能解析到同一输出路径，串行化避免并发写同一目标
-        Set<String> inFlightNames = new HashSet<>();
+        // 在途目标路径（小写）：不同源名也可能解析到同一输出文件（如 a.jpg/a.png
+        // 同产出 a.pdf、规则3/4/6/7 路径派生同名），按解析后的目标路径串行化，
+        // 避免并发写同一目标损坏产出或结果不确定。key 按源路径缓存，只解析一次。
+        Set<String> inFlightTargets = new HashSet<>();
+        Map<String, String> targetKeyCache = new HashMap<>();
         int inFlight = 0;
         try {
             while (true) {
@@ -495,18 +499,18 @@ public class BatchTaskService {
                             || "CANCELLED".equals(task.getStatus());
                     // 暂停/取消只在文件边界生效：不再认领新文件，在途文件跑完后停下
                     while (!stopping && inFlight < parallelism) {
-                        BatchTask.FileItem next = claimNextPending(task, inFlightNames);
+                        BatchTask.FileItem next = claimNextPending(task, inFlightTargets, targetKeyCache);
                         if (next == null) {
                             break;
                         }
-                        inFlightNames.add(next.getName().toLowerCase(Locale.ROOT));
+                        inFlightTargets.add(targetKey(task, next, targetKeyCache));
                         inFlight++;
                         completion.submit(() -> {
                             try {
                                 convertOne(task, next);
                             } catch (Throwable t) {
                                 // convertOne 已捕获 Exception；Error 兜底落 FAILED，
-                                // 避免文件永久 RUNNING 且同名占用不释放
+                                // 避免文件永久 RUNNING 且目标占用不释放
                                 log.error("批量任务文件执行 Error: taskId={}, file={}",
                                         task.getId(), next.getPath(), t);
                                 synchronized (lock) {
@@ -531,7 +535,7 @@ public class BatchTaskService {
                             finishTask(task);
                             persist();
                         } else {
-                            // 仍有 PENDING 但全部被同名在途规则挡住且无在途文件：
+                            // 仍有 PENDING 但全部被同目标在途规则挡住且无在途文件：
                             // 理论上不可达（无在途时认领必成功），兜底按完成处理防死循环
                             log.warn("批量任务无可认领文件且无在途文件，按完成收尾: id={}", taskId);
                             finishTask(task);
@@ -544,7 +548,7 @@ public class BatchTaskService {
                 try {
                     BatchTask.FileItem done = completion.take().get();
                     synchronized (lock) {
-                        inFlightNames.remove(done.getName().toLowerCase(Locale.ROOT));
+                        inFlightTargets.remove(targetKey(task, done, targetKeyCache));
                     }
                     inFlight--;
                 } catch (InterruptedException e) {
@@ -563,15 +567,16 @@ public class BatchTaskService {
     }
 
     /**
-     * 认领下一个 PENDING 文件并标记 RUNNING；跳过与在途文件同名的文件
-     * （可能写同一输出路径）。调用方须持有 lock。无可认领文件返回 null。
+     * 认领下一个 PENDING 文件并标记 RUNNING；跳过与在途文件解析到同一
+     * 输出路径的文件。调用方须持有 lock。无可认领文件返回 null。
      */
-    private BatchTask.FileItem claimNextPending(BatchTask task, Set<String> inFlightNames) {
+    private BatchTask.FileItem claimNextPending(BatchTask task, Set<String> inFlightTargets,
+                                                Map<String, String> targetKeyCache) {
         for (BatchTask.FileItem item : task.getFiles()) {
             if (!"PENDING".equals(item.getStatus())) {
                 continue;
             }
-            if (inFlightNames.contains(item.getName().toLowerCase(Locale.ROOT))) {
+            if (inFlightTargets.contains(targetKey(task, item, targetKeyCache))) {
                 continue;
             }
             item.setStatus("RUNNING");
@@ -585,6 +590,88 @@ public class BatchTaskService {
             return item;
         }
         return null;
+    }
+
+    /** 文件的并发互斥 key：解析后的目标输出路径（小写）；解析失败退回源名。 */
+    private String targetKey(BatchTask task, BatchTask.FileItem item,
+                             Map<String, String> cache) {
+        return cache.computeIfAbsent(item.getPath(), path -> {
+            try {
+                return resolveTarget(task, new File(path)).resolvedOutputPath
+                        .toLowerCase(Locale.ROOT);
+            } catch (Exception e) {
+                return "name:" + item.getName().toLowerCase(Locale.ROOT);
+            }
+        });
+    }
+
+    /** 单文件转换目标解析结果（输出目录/目标名/真实输出路径）。 */
+    private static class Target {
+        String extension;
+        String actualOutputDir;
+        String passTargetName;
+        String resolvedOutputPath;
+        String targetExt;
+    }
+
+    /**
+     * 按与 convertOne 完全相同的规则解析目标（不建目录、不转换），
+     * 供并发互斥 key 与实际转换共用，避免两处口径漂移。
+     */
+    private Target resolveTarget(BatchTask task, File file) {
+        Target target = new Target();
+        target.extension = getFileExtension(file.getName()).toLowerCase();
+        int folderCreateRule = task.getFolderCreateRule();
+
+        String preservePath = "";
+        if (folderCreateRule >= 3 && folderCreateRule <= 7) {
+            preservePath = PdfOutputPathBuilder.buildPreservePath(task.getInputDir(), file.getAbsolutePath());
+        }
+        if (folderCreateRule == 1 || folderCreateRule == 2) {
+            target.actualOutputDir = task.getOutputDir();
+        } else {
+            target.actualOutputDir = PdfOutputPathBuilder.buildOutputDir(
+                    task.getOutputDir(), file.getAbsolutePath(), folderCreateRule, preservePath);
+        }
+        String pdfBaseName;
+        if ((folderCreateRule == 3 || folderCreateRule == 4
+                || folderCreateRule == 6 || folderCreateRule == 7)
+                && StringUtils.isNotEmpty(task.getInputDir())) {
+            pdfBaseName = PdfOutputPathBuilder.buildPdfNameFromPath(task.getInputDir(), file.getAbsolutePath());
+        } else if (folderCreateRule == 5) {
+            pdfBaseName = getFileNameWithoutExtension(file.getName());
+        } else {
+            pdfBaseName = PdfOutputPathBuilder.getPdfBaseName(
+                    target.actualOutputDir, file.getAbsolutePath(), task.getPdfNameSource());
+        }
+
+        StringBuilder targetName = new StringBuilder();
+        if (StringUtils.isNotEmpty(task.getFilenamePrefix())) {
+            targetName.append(FileNameValidator.sanitizeFileName(task.getFilenamePrefix()));
+        }
+        targetName.append(FileNameValidator.sanitizeFileName(pdfBaseName));
+        if (StringUtils.isNotEmpty(task.getFilenameSuffix())) {
+            targetName.append(FileNameValidator.sanitizeFileName(task.getFilenameSuffix()));
+        }
+        target.targetExt = ".pdf";
+        if ("ofd".equals(target.extension) || task.getOutputMode().contains("ofd")) {
+            target.targetExt = ".ofd";
+        }
+        targetName.append(target.targetExt);
+        String targetFileName = targetName.toString();
+
+        // 与现有目录转换一致：规则3/4/6/7 传目标文件名，其余由转换服务决定
+        target.passTargetName = (folderCreateRule == 3 || folderCreateRule == 4
+                || folderCreateRule == 6 || folderCreateRule == 7) ? targetFileName : null;
+        // 真实输出路径按转换服务同一份规则解析：规则1/2 时 actualOutputDir 只是
+        // 基础目录，convertToDirectory 还会按档号建子目录并按 pdfNameSource 命名，
+        // 不能用 actualOutputDir + targetFileName 拼记录路径。
+        // （split 逐页模式产出的是该路径的 _NNN 派生文件，记录基准路径为既有语义。）
+        target.resolvedOutputPath = pdfConvertSimpleService.resolveOutputPath(
+                file.getAbsolutePath(), target.actualOutputDir, file.getName(), task.getOutputMode(),
+                task.getFilenamePrefix(), task.getFilenameSuffix(), folderCreateRule,
+                task.getPdfNameSource(), target.passTargetName);
+        return target;
     }
 
     private void finishTask(BatchTask task) {
@@ -603,65 +690,19 @@ public class BatchTaskService {
             if (!file.exists() || !file.isFile()) {
                 throw new IllegalArgumentException("源文件不存在: " + item.getPath());
             }
-            String extension = getFileExtension(file.getName()).toLowerCase();
+            Target target = resolveTarget(task, file);
+            String extension = target.extension;
+            String actualOutputDir = target.actualOutputDir;
+            String passTargetName = target.passTargetName;
+            String resolvedOutputPath = target.resolvedOutputPath;
+            String targetExt = target.targetExt;
             int folderCreateRule = task.getFolderCreateRule();
-
-            String preservePath = "";
-            if (folderCreateRule >= 3 && folderCreateRule <= 7) {
-                preservePath = PdfOutputPathBuilder.buildPreservePath(task.getInputDir(), file.getAbsolutePath());
-            }
-            String actualOutputDir;
-            if (folderCreateRule == 1 || folderCreateRule == 2) {
-                actualOutputDir = task.getOutputDir();
-            } else {
-                actualOutputDir = PdfOutputPathBuilder.buildOutputDir(
-                        task.getOutputDir(), file.getAbsolutePath(), folderCreateRule, preservePath);
-            }
-            String pdfBaseName;
-            if ((folderCreateRule == 3 || folderCreateRule == 4
-                    || folderCreateRule == 6 || folderCreateRule == 7)
-                    && StringUtils.isNotEmpty(task.getInputDir())) {
-                pdfBaseName = PdfOutputPathBuilder.buildPdfNameFromPath(task.getInputDir(), file.getAbsolutePath());
-            } else if (folderCreateRule == 5) {
-                pdfBaseName = getFileNameWithoutExtension(file.getName());
-            } else {
-                pdfBaseName = PdfOutputPathBuilder.getPdfBaseName(
-                        actualOutputDir, file.getAbsolutePath(), task.getPdfNameSource());
-            }
-            File actualOutputDirFile = new File(actualOutputDir);
-            if (!actualOutputDirFile.exists() && !actualOutputDirFile.mkdirs()) {
-                throw new IOException("输出目录创建失败: " + actualOutputDir);
-            }
-            if (!actualOutputDirFile.canWrite()) {
+            // 并发下多个文件可能共享同一未建输出子目录：createDirectories 幂等，
+            // 已被其他线程建好不报错（原 exists+mkdirs 竞态会误判文件 FAILED）
+            Files.createDirectories(Paths.get(actualOutputDir));
+            if (!new File(actualOutputDir).canWrite()) {
                 throw new IOException("输出目录不可写: " + actualOutputDir);
             }
-
-            StringBuilder targetName = new StringBuilder();
-            if (StringUtils.isNotEmpty(task.getFilenamePrefix())) {
-                targetName.append(FileNameValidator.sanitizeFileName(task.getFilenamePrefix()));
-            }
-            targetName.append(FileNameValidator.sanitizeFileName(pdfBaseName));
-            if (StringUtils.isNotEmpty(task.getFilenameSuffix())) {
-                targetName.append(FileNameValidator.sanitizeFileName(task.getFilenameSuffix()));
-            }
-            String targetExt = ".pdf";
-            if ("ofd".equals(extension) || task.getOutputMode().contains("ofd")) {
-                targetExt = ".ofd";
-            }
-            targetName.append(targetExt);
-            String targetFileName = targetName.toString();
-
-            // 与现有目录转换一致：规则3/4/6/7 传目标文件名，其余由转换服务决定
-            String passTargetName = (folderCreateRule == 3 || folderCreateRule == 4
-                    || folderCreateRule == 6 || folderCreateRule == 7) ? targetFileName : null;
-            // 真实输出路径按转换服务同一份规则解析：规则1/2 时 actualOutputDir 只是
-            // 基础目录，convertToDirectory 还会按档号建子目录并按 pdfNameSource 命名，
-            // 不能用 actualOutputDir + targetFileName 拼记录路径。
-            // （split 逐页模式产出的是该路径的 _NNN 派生文件，记录基准路径为既有语义。）
-            String resolvedOutputPath = pdfConvertSimpleService.resolveOutputPath(
-                    file.getAbsolutePath(), actualOutputDir, file.getName(), task.getOutputMode(),
-                    task.getFilenamePrefix(), task.getFilenameSuffix(), folderCreateRule,
-                    task.getPdfNameSource(), passTargetName);
 
             record = new PdfConvertRecord();
             record.setSourceFileName(file.getName());

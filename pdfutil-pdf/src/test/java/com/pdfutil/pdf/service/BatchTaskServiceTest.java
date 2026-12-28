@@ -37,7 +37,9 @@ class BatchTaskServiceTest {
         public String resolveOutputPath(String sourcePath, String targetDir, String originalFileName,
                                         String outputMode, String filenamePrefix, String filenameSuffix,
                                         int folderCreateRule, int pdfNameSource, String outputFileName) {
-            return targetDir + File.separator + originalFileName + ".pdf";
+            int dot = originalFileName.lastIndexOf('.');
+            String base = dot < 0 ? originalFileName : originalFileName.substring(0, dot);
+            return targetDir + File.separator + base + ".pdf";
         }
 
         @Override
@@ -144,7 +146,24 @@ class BatchTaskServiceTest {
             BatchTask task = service.createTaskForFiles("t", tmp.resolve("in").toString(),
                     tmp.resolve("out").toString(), "double", null, null, 3, 0, 1, files);
             awaitStatus(service, task.getId(), "COMPLETED");
-            assertEquals(1, convert.maxConcurrent.get(), "同名文件应串行，避免并发写同一输出路径");
+            assertEquals(1, convert.maxConcurrent.get(), "同目标文件应串行，避免并发写同一输出路径");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void sameTargetDifferentNamesAreSerialized(@TempDir Path tmp) throws Exception {
+        FakeConvertService convert = new FakeConvertService();
+        BatchTaskService service = newService(tmp.resolve("data"), convert, 3);
+        try {
+            // a.jpg 与 a.png 解析到同一 a.pdf，必须串行；b.jpg 目标不同可并行
+            List<File> files = makeFiles(tmp.resolve("in"), "a.jpg", "a.png");
+            BatchTask task = service.createTaskForFiles("t", tmp.resolve("in").toString(),
+                    tmp.resolve("out").toString(), "double", null, null, 3, 0, 1, files);
+            awaitStatus(service, task.getId(), "COMPLETED");
+            assertEquals(1, convert.maxConcurrent.get(),
+                    "不同源名解析到同一输出路径时应串行");
         } finally {
             service.shutdown();
         }
