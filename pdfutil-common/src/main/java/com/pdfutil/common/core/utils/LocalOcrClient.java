@@ -2,6 +2,7 @@ package com.pdfutil.common.core.utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.pdfutil.common.utils.StringUtils;
 import org.slf4j.Logger;
@@ -277,6 +278,90 @@ public class LocalOcrClient {
             if (acquired) {
                 getConcurrencyLimit().release(requiredPermits);
             }
+        }
+    }
+
+    /**
+     * 并发批量 OCR：按 localOcrMaxConcurrent 分片提交常驻池并行识别，
+     * 按输入顺序合并 pages 并校验页数。
+     *
+     * 并发安全：执行线程数不超过信号量总许可数；每个分片在 recognizeImages 内
+     * 原子获取许可（大图分片可能需要多个许可），等待中的分片不持有许可，
+     * 因此不会死锁，最坏情况退化为部分串行。分片内仍走常驻池，
+     * 避免每文件新起 Python 进程重载模型。
+     *
+     * 单请求页数上限为 localOcrMaxConcurrent（与原 OFD 分批口径一致）：
+     * recognizeImages 对整个请求套用固定 executeTimeout，Python 端逐页串行
+     * 处理，若按总页数均分到少数大分片，大文档单分片耗时会超过超时被误杀；
+     * 故切成有界小批，排队在执行线程池上滚动调度。
+     *
+     * @param imageFilePaths 图片文件路径列表
+     * @return 合并后的 OCR 结果，pages 顺序与输入一致
+     * @throws Exception 任一分片识别失败或页数不一致时抛出
+     */
+    public JsonNode recognizeImagesConcurrently(List<String> imageFilePaths) throws Exception {
+        if (imageFilePaths == null || imageFilePaths.isEmpty()) {
+            throw new IllegalArgumentException("图片文件列表不能为空");
+        }
+        int total = imageFilePaths.size();
+        int maxConcurrent = getMaxConcurrent();
+        if (maxConcurrent <= 1 || total <= 1) {
+            return recognizeImages(imageFilePaths);
+        }
+        // 单批页数有界（见方法注释）：小批量按并发均分以用满池子，
+        // 大批量单批封顶为 maxConcurrent 页，批次数随总页数增长、滚动调度
+        int shardSize = Math.min(maxConcurrent, (total + maxConcurrent - 1) / maxConcurrent);
+        int shardCount = (total + shardSize - 1) / shardSize;
+        log.info("并发 OCR 识别: 总页数={}, 分片数={}, 每片至多{}页", total, shardCount, shardSize);
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(
+                Math.min(maxConcurrent, shardCount), r -> {
+                    Thread t = new Thread(r, "OcrConcurrentShard");
+                    t.setDaemon(true);
+                    return t;
+                });
+        try {
+            List<java.util.concurrent.Future<JsonNode>> futures = new ArrayList<>();
+            List<Integer> shardSizes = new ArrayList<>();
+            for (int i = 0; i < shardCount; i++) {
+                int from = i * shardSize;
+                int to = Math.min(from + shardSize, total);
+                List<String> shard = new ArrayList<>(imageFilePaths.subList(from, to));
+                shardSizes.add(shard.size());
+                futures.add(executor.submit(() -> recognizeImages(shard)));
+            }
+            ArrayNode mergedPages = objectMapper.createArrayNode();
+            for (int i = 0; i < futures.size(); i++) {
+                JsonNode shardResult;
+                try {
+                    shardResult = futures.get(i).get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    throw new RuntimeException("OCR 第" + (i + 1) + "分片识别失败: " + cause.getMessage(), cause);
+                }
+                JsonNode pages = shardResult != null ? shardResult.get("pages") : null;
+                if (pages == null || !pages.isArray() || pages.size() != shardSizes.get(i)) {
+                    throw new RuntimeException("OCR 分片页数与输入不一致: 第" + (i + 1) + "分片 OCR "
+                            + (pages == null ? 0 : pages.size()) + " 页，输入 " + shardSizes.get(i) + " 页");
+                }
+                for (JsonNode page : pages) {
+                    mergedPages.add(page);
+                }
+            }
+            if (mergedPages.size() != total) {
+                throw new RuntimeException("OCR 识别页数与输入页数不一致: OCR " + mergedPages.size()
+                        + " 页，输入 " + total + " 页");
+            }
+            ObjectNode merged = objectMapper.createObjectNode();
+            merged.set("pages", mergedPages);
+            merged.put("page_count", mergedPages.size());
+            merged.put("input_path", imageFilePaths.get(0).replace("\\", "/"));
+            return merged;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("等待并发 OCR 结果被中断", e);
+        } finally {
+            executor.shutdownNow();
         }
     }
 

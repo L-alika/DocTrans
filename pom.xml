@@ -208,12 +208,6 @@
                 <version>${pdfutil.version}</version>
             </dependency>
 
-            <!-- 系统模块（已废弃，保留兼容性）-->
-            <dependency>
-                <groupId>com.pdfutil</groupId>
-                <artifactId>pdfutil-system</artifactId>
-                <version>${pdfutil.version}</version>
-            </dependency>
 
             <!-- PDF转换模块-->
             <dependency>
@@ -256,7 +250,6 @@
     <modules>
         <module>pdfutil-admin</module>
         <module>pdfutil-framework</module>
-        <module>pdfutil-system</module>
         <module>pdfutil-common</module>
         <module>pdfutil-pdf</module>
     </modules>

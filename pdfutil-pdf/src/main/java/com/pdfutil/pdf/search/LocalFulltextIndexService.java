@@ -98,6 +98,13 @@ public class LocalFulltextIndexService {
     private final Object lock = new Object();
     private Directory directory;
     private IndexWriter writer;
+    /** 未提交的增量变更数与上次提交时间：批量/定时提交，避免逐文档 fsync（调用方须持有 lock） */
+    private int pendingChanges;
+    private long lastCommitAt;
+    private static final int COMMIT_BATCH_SIZE = 50;
+    private static final long COMMIT_INTERVAL_MS = 5000L;
+    /** 空闲时把攒批变更定时落盘，避免无后续变更/搜索时未提交变更无限期滞留（调用方须持有 lock） */
+    private java.util.concurrent.ScheduledExecutorService commitScheduler;
     private volatile boolean available;
     private final AtomicBoolean rebuilding = new AtomicBoolean(false);
     private volatile Map<String, Object> rebuildProgress = new ConcurrentHashMap<>();
@@ -119,6 +126,10 @@ public class LocalFulltextIndexService {
     @PreDestroy
     public void close() {
         synchronized (lock) {
+            if (commitScheduler != null) {
+                commitScheduler.shutdownNow();
+                commitScheduler = null;
+            }
             closeLocked();
         }
     }
@@ -141,6 +152,8 @@ public class LocalFulltextIndexService {
         try { if (directory != null) directory.close(); } catch (Exception ignored) {}
         writer = null;
         directory = null;
+        pendingChanges = 0;
+        lastCommitAt = System.currentTimeMillis();
     }
 
     public boolean isAvailable() {
@@ -173,7 +186,7 @@ public class LocalFulltextIndexService {
                 for (Document d : buildDocuments(doc, pages, values)) {
                     writer.addDocument(d);
                 }
-                writer.commit();
+                markChangedLocked();
             }
         } catch (Exception e) {
             log.warn("全文索引更新失败 docId={}: {}", docId, e.getMessage());
@@ -201,7 +214,8 @@ public class LocalFulltextIndexService {
                         }
                     }
                 }
-                writer.commit();
+                pendingChanges++;
+                commitLocked();
             }
         } catch (Exception e) {
             log.warn("全文索引批量更新失败: {}", e.getMessage());
@@ -216,7 +230,7 @@ public class LocalFulltextIndexService {
             synchronized (lock) {
                 ensureOpenLocked();
                 writer.deleteDocuments(new Term("docId", docId));
-                writer.commit();
+                markChangedLocked();
             }
         } catch (Exception e) {
             log.warn("全文索引删除失败 docId={}: {}", docId, e.getMessage());
@@ -324,6 +338,50 @@ public class LocalFulltextIndexService {
         }
     }
 
+    /**
+     * 增量变更后调用：攒满一批或距上次提交超过间隔才真正 commit（fsync）；
+     * 否则为本批首个变更安排一次定时 flush，保证空闲时也在间隔内落盘，
+     * 异常终止最多丢失约一个提交间隔内的变更，而非无限期滞留。
+     */
+    private void markChangedLocked() throws IOException {
+        pendingChanges++;
+        if (pendingChanges >= COMMIT_BATCH_SIZE
+                || System.currentTimeMillis() - lastCommitAt >= COMMIT_INTERVAL_MS) {
+            commitLocked();
+        } else if (pendingChanges == 1) {
+            scheduleFlushLocked();
+        }
+    }
+
+    /** 安排一次延迟提交（调用方须持有 lock）；已提交时触发的任务为无操作。 */
+    private void scheduleFlushLocked() {
+        if (commitScheduler == null || commitScheduler.isShutdown()) {
+            commitScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "FulltextIndexCommit");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        commitScheduler.schedule(() -> {
+            synchronized (lock) {
+                try {
+                    commitLocked();
+                } catch (Exception e) {
+                    log.warn("全文索引定时提交失败: {}", e.getMessage());
+                }
+            }
+        }, COMMIT_INTERVAL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    /** 立即提交未落盘变更（搜索前/关闭前调用，保证可见性与持久化）。 */
+    private void commitLocked() throws IOException {
+        if (writer != null && pendingChanges > 0) {
+            writer.commit();
+        }
+        pendingChanges = 0;
+        lastCommitAt = System.currentTimeMillis();
+    }
+
     private Map<String, String> metadataValues(String docId) {
         if (metadataService == null) return Collections.emptyMap();
         try {
@@ -397,6 +455,7 @@ public class LocalFulltextIndexService {
         int fetch = (int) Math.min(Math.max(want, 200L), 50000L);
         synchronized (lock) {
             ensureOpenLocked();
+            commitLocked();
             try (DirectoryReader reader = DirectoryReader.open(directory)) {
                 IndexSearcher searcher = new IndexSearcher(reader);
                 TopDocs top = searcher.search(query, fetch);

@@ -99,6 +99,8 @@ public class FolderWatchService {
     /** 处置失败文件轮转核对游标：ruleId -> 下一轮跳过的前 N 个（遍历顺序稳定） */
     private final Map<String, Integer> dispositionCheckOffset = new ConcurrentHashMap<>();
     private ScheduledExecutorService scheduler;
+    /** 上次落盘的序列化内容，内容未变化时跳过写盘（调用方须持有 lock） */
+    private String lastPersistedContent;
     /** 监控完成后的自动分类串行执行：一轮回收最多 500 个文件，逐个起平台线程会爆线程；
      *  单线程池 + 整批提交，队列里只是文件名对。 */
     private final ExecutorService classifyExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -185,7 +187,12 @@ public class FolderWatchService {
             root.put("rules", new ArrayList<>(rules.values()));
             root.put("processed", new ArrayList<>(processed.values()));
             root.put("history", history);
-            byte[] bytes = JSON.toJSONString(root, true).getBytes(StandardCharsets.UTF_8);
+            // 紧凑序列化（去掉 pretty-print 减小体积）；内容与上次落盘一致则跳过写盘
+            String content = JSON.toJSONString(root);
+            if (content.equals(lastPersistedContent) && Files.exists(watchFilePath)) {
+                return;
+            }
+            byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             Path tmp = watchFilePath.resolveSibling(WATCH_FILE + ".tmp." + System.currentTimeMillis());
             Files.write(tmp, bytes);
             try {
@@ -194,6 +201,7 @@ public class FolderWatchService {
             } catch (IOException atomicFail) {
                 Files.move(tmp, watchFilePath, StandardCopyOption.REPLACE_EXISTING);
             }
+            lastPersistedContent = content;
         } catch (Exception e) {
             log.error("持久化文件夹监控状态失败", e);
         }
@@ -587,21 +595,30 @@ public class FolderWatchService {
             }
             current.setLastScanAt(now);
             if (!source.isDirectory() || !source.canRead()) {
-                current.setLastError("源目录不存在或不可读: " + rule.getSourceDir());
-                persist();
+                String error = "源目录不存在或不可读: " + rule.getSourceDir();
+                if (!error.equals(current.getLastError())) {
+                    current.setLastError(error);
+                    persist();
+                }
                 return;
             }
             // 全局默认输出可能在规则创建后才改到源目录内/与源相同，扫描时再拦一次
             String effectiveOutput = effectiveOutputDir(current);
             if (samePath(current.getSourceDir(), effectiveOutput)
                     || isChild(current.getSourceDir(), effectiveOutput)) {
-                current.setLastError("实际输出目录与源目录重叠（" + effectiveOutput
-                        + "），已暂停扫描防重复转换，请调整规则或全局输出目录");
-                persist();
+                String error = "实际输出目录与源目录重叠（" + effectiveOutput
+                        + "），已暂停扫描防重复转换，请调整规则或全局输出目录";
+                if (!error.equals(current.getLastError())) {
+                    current.setLastError(error);
+                    persist();
+                }
                 return;
             }
-            current.setLastError(null);
-            persist();
+            // 仅 lastScanAt 变化不落盘，避免每轮扫描全量写 JSON；lastError 清除才持久化
+            if (current.getLastError() != null) {
+                current.setLastError(null);
+                persist();
+            }
             rule = current;
         }
         // 每规则同时只跑一个监控任务：有未回收的 SUBMITTED 时先等它完成
