@@ -8,10 +8,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /**
  * 本机访问控制注册
  *
- * 覆盖文档管理全部接口，以及授权码生成/解绑接口。
- * 授权状态查询/激活接口（/api/license/status、validate、mac-addresses、activate）
- * 桌面端授权页需要匿名访问，不在此拦截范围内，但已通过 CORS 收紧与
- * server.address 默认仅监听回环地址降低暴露面。
+ * 默认覆盖全部 /api/** 接口与 /pdf/record/**（含上传、目录转换、批量复制、
+ * 记录增删、日志等文件类接口），避免新增接口漏配鉴权。
+ * 仅授权状态查询/激活接口（/api/license/status、validate、mac-addresses、activate）
+ * 因桌面端授权页需要匿名访问而放行；授权码生成/解绑仍在拦截范围内。
  *
  * @author Alika
  */
@@ -24,18 +24,12 @@ public class LocalAccessConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(localAccessInterceptor)
-                .addPathPatterns(
-                        "/api/server/doc/**",
-                        "/api/pdf/tasks/**",
-                        "/api/license/generate",
-                        "/api/license/unbind",
-                        "/api/pdf/qc/**",
-                        "/api/pdf/metadata/**",
-                        "/api/pdf/toolbox/**",
-                        "/api/pdf/watch/**",
-                        "/api/pdf/table/**",
-                        "/api/pdf/classify/**",
-                        "/api/pdf/stats/**"
+                .addPathPatterns("/api/**", "/pdf/record/**")
+                .excludePathPatterns(
+                        "/api/license/status",
+                        "/api/license/validate",
+                        "/api/license/mac-addresses",
+                        "/api/license/activate"
                 );
     }
 }

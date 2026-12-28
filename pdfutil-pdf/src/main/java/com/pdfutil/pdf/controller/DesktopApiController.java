@@ -2194,8 +2194,15 @@ public class DesktopApiController extends BaseController {
             // 每个源文件复制copyCount份
             for (int i = 0; i < copyCount; i++) {
                 // 生成目标文件名: 前缀 + 3位序号 + 扩展名
-                String targetFileName = filenamePrefix + String.format("%03d", fileIndex) + extensionWithDot;
-                File targetFile = new File(outputDir, targetFileName);
+                String targetFileName = FileNameValidator.sanitizeFileName(filenamePrefix)
+                        + String.format("%03d", fileIndex) + extensionWithDot;
+                File targetFile = new File(outputDirectory, targetFileName);
+                if (!isChildPath(targetFile, outputDirectory)) {
+                    log.warn("批量复制目标路径越界，已跳过: {}", targetFileName);
+                    failCount++;
+                    fileIndex++;
+                    continue;
+                }
 
                 try {
                     java.nio.file.Files.copy(sourceFile.toPath(), targetFile.toPath(),

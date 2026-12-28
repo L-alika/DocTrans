@@ -17,10 +17,10 @@ pdfutil:
     # 设置后，文档接口调用方需携带该令牌；请使用随机强令牌，切勿写入仓库。
     local-token: ${PDFUTIL_LOCAL_TOKEN:}
   # 授权配置：新版授权码为 ECDSA 签名，公钥由发码方生成密钥对后注入（X.509 Base64），
-  # 切勿把私钥写入配置/仓库。legacy-enabled 为旧版 AES 码过渡开关，存量换发后应关闭。
+  # 切勿把私钥写入配置/仓库。legacy-enabled 为旧版 AES 码过渡开关，默认关闭（旧密钥已公开、可被伪造）；仅存量换发过渡期可显式开启。
   license:
     public-key: ${PDFUTIL_LICENSE_PUBLIC_KEY:}
-    legacy-enabled: ${PDFUTIL_LICENSE_LEGACY_ENABLED:true}
+    legacy-enabled: ${PDFUTIL_LICENSE_LEGACY_ENABLED:false}
   # 全文检索后端：local=Lucene 本地索引（桌面默认），es=Elasticsearch（可选，需自备 ES）
   search:
     backend: ${PDFUTIL_SEARCH_BACKEND:local}
@@ -148,6 +148,6 @@ spring:
       max-file-size: 100MB
       max-request-size: 100MB
 
-# Swagger配置
+# Swagger配置（默认关闭，避免接口清单对外可见；需要时设 SWAGGER_ENABLED=true）
 swagger:
-  enabled: true
+  enabled: ${SWAGGER_ENABLED:false}

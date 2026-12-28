@@ -77,8 +77,30 @@ const userDataFilePath = path.join(configDir, 'user-data.json');
 // 默认配置
 const defaultConfig = {
     username: 'admin',
-    password: 'admin@123'
+    // 不再内置默认口令：首次登录时由用户设置的口令以 scrypt 加盐哈希存入 passwordHash
+    passwordHash: null
 };
+
+// 口令哈希：scrypt + 随机盐，存储格式 scrypt$<saltHex>$<hashHex>
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16);
+    const hash = crypto.scryptSync(String(password), salt, 64);
+    return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+function verifyPassword(password, stored) {
+    if (!stored || typeof stored !== 'string') return false;
+    const parts = stored.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+    try {
+        const salt = Buffer.from(parts[1], 'hex');
+        const expected = Buffer.from(parts[2], 'hex');
+        const actual = crypto.scryptSync(String(password), salt, expected.length);
+        return crypto.timingSafeEqual(actual, expected);
+    } catch (e) {
+        return false;
+    }
+}
 
 // 加载配置
 function loadConfig() {
@@ -88,7 +110,15 @@ function loadConfig() {
         }
         if (fs.existsSync(configFilePath)) {
             const content = fs.readFileSync(configFilePath, 'utf8');
-            return { ...defaultConfig, ...JSON.parse(content) };
+            const parsed = JSON.parse(content);
+            const config = { ...defaultConfig, ...parsed };
+            if (parsed.password) {
+                // 旧版明文口令迁移：转哈希后立即重写配置，不再保留明文
+                if (!config.passwordHash) config.passwordHash = hashPassword(parsed.password);
+                delete config.password;
+                saveConfig(config);
+            }
+            return config;
         }
     } catch (e) {
         log(`加载配置失败: ${e.message}`);
@@ -684,7 +714,18 @@ function createLoginWindow() {
 async function handleLogin(event, credentials) {
     log(`收到登录请求: ${credentials.username}`);
 
-    const isValid = credentials.username === appConfig.username && credentials.password === appConfig.password;
+    let isValid = false;
+    if (credentials.username === appConfig.username) {
+        if (appConfig.passwordHash) {
+            isValid = verifyPassword(credentials.password, appConfig.passwordHash);
+        } else if (credentials.password && String(credentials.password).length >= 6) {
+            // 首次使用：把本次输入的口令设为管理员口令（只存哈希）
+            appConfig.passwordHash = hashPassword(credentials.password);
+            saveConfig(appConfig);
+            isValid = true;
+            log('首次登录，已设置管理员口令');
+        }
+    }
 
     if (isValid) {
         log(`用户 ${credentials.username} 登录成功`);
@@ -749,7 +790,7 @@ async function handleLogin(event, credentials) {
         return { success: true };
     } else {
         log(`用户 ${credentials.username} 登录失败: 用户名或密码错误`);
-        return { success: false, message: '用户名或密码错误' };
+        return { success: false, message: appConfig.passwordHash ? '用户名或密码错误' : '首次使用请设置至少 6 位的管理员密码' };
     }
 }
 

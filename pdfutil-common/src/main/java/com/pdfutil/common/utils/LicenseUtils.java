@@ -199,10 +199,10 @@ public class LicenseUtils {
         return v == null ? null : v.trim();
     }
 
-    /** 旧版 AES 码过渡开关，默认开；关后旧码一律拒绝。 */
+    /** 旧版 AES 码过渡开关，默认关（密钥已公开、可被伪造）；仅存量换发过渡期可显式开启。 */
     public static boolean isLegacyEnabled() {
         String v = config("pdfutil.license.legacy-enabled", "PDFUTIL_LICENSE_LEGACY_ENABLED");
-        if (v == null) return true;
+        if (v == null) return false;
         // false/0/no/off 均视为关闭，避免拼写变体导致旧码意外仍可用
         return !("false".equalsIgnoreCase(v) || "0".equals(v)
                 || "no".equalsIgnoreCase(v) || "off".equalsIgnoreCase(v));

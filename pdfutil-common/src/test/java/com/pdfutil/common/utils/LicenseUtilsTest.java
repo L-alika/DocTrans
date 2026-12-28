@@ -223,10 +223,10 @@ class LicenseUtilsTest {
     }
 
     @Test
-    void legacyEnabledByDefault() {
+    void legacyDisabledByDefault() {
         System.clearProperty(LEGACY_PROP);
         Assumptions.assumeTrue(System.getenv("PDFUTIL_LICENSE_LEGACY_ENABLED") == null,
                 "环境已注入 legacy 开关，跳过默认值断言");
-        assertTrue(LicenseUtils.isLegacyEnabled());
+        assertFalse(LicenseUtils.isLegacyEnabled());
     }
 }
