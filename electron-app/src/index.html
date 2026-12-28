@@ -41,9 +41,9 @@
                     colors: {
                         "primary": "#dc2626",
                         "primary-hover": "#b91c1c",
-                        "background": "#fafafa",
+                        "background": "#eef2f7",
                         "surface": "#ffffff",
-                        "border": "#e5e7eb",
+                        "border": "#e2e8f0",
                     },
                     fontFamily: {
                         "display": ["Inter", "PingFang SC", "Microsoft YaHei", "sans-serif"]
@@ -271,6 +271,97 @@ function renderQc() {
         .log-error { color: #f87171; }
         .log-success { color: #4ade80; }
         .log-debug { color: #9ca3af; }
+
+        /* ============ 2026 UI 焕新：侧边导航 + 卡片化布局（纯样式层，不改功能/逻辑） ============ */
+        :root{
+            --ui-accent:#dc2626; --ui-accent-dark:#b91c1c; --ui-ink:#0f172a;
+            --ui-muted:#64748b; --ui-line:#e2e8f0; --ui-bg:#eef2f7;
+            --ui-card-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.12);
+            --ui-sidebar-w:216px; --ui-header-h:64px;
+        }
+        body{ background:linear-gradient(180deg,#f4f7fb 0%,var(--ui-bg) 100%) !important; color:#1e293b; }
+        ::selection{ background:#fecaca; }
+        ::-webkit-scrollbar{ width:8px; height:8px; }
+        ::-webkit-scrollbar-thumb{ background:#c3ccd9; border-radius:4px; border:2px solid transparent; background-clip:content-box; }
+        ::-webkit-scrollbar-thumb:hover{ background:#94a3b8; background-clip:content-box; }
+
+        /* 顶栏 */
+        header{ height:var(--ui-header-h) !important; background:rgba(255,255,255,.92) !important;
+            backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--ui-line) !important;
+            box-shadow:0 1px 12px -6px rgba(15,23,42,.15); padding:0 24px !important; }
+        header h1{ font-size:17px !important; letter-spacing:.02em; }
+        header h1::after{ content:"PDF · OFD · OCR"; display:block; font-size:10px; font-weight:500;
+            letter-spacing:.18em; color:#94a3b8; margin-top:1px; }
+        #logoutBtn{ padding:7px 12px; border:1px solid var(--ui-line); border-radius:999px; background:#fff; }
+        #logoutBtn:hover{ border-color:#fecaca; background:#fef2f2; }
+
+        /* 左侧导航（原顶部页签栏，仅布局变换，按钮 id/事件不变） */
+        #topTabBar{ top:var(--ui-header-h) !important; left:0 !important; right:auto !important; bottom:0;
+            width:var(--ui-sidebar-w); height:auto !important; flex-direction:column; gap:4px;
+            padding:18px 14px; overflow-y:auto; border-bottom:none !important;
+            background:linear-gradient(180deg,#111c30 0%,#0b1220 100%) !important;
+            box-shadow:8px 0 24px -18px rgba(2,6,23,.55); }
+        #topTabBar::before{ content:"功能导航"; display:block; padding:2px 12px 10px;
+            font-size:11px; letter-spacing:.22em; color:#5b6b84; }
+        #topTabBar button{ flex:none !important; justify-content:flex-start !important; width:100%;
+            padding:11px 14px !important; border:none !important; border-radius:12px;
+            color:#a8b6cc !important; background:transparent !important; font-size:14px;
+            transition:background .18s,color .18s,transform .18s; white-space:nowrap; }
+        #topTabBar button .material-symbols-outlined{ font-size:20px; }
+        #topTabBar button:hover{ background:rgba(148,163,184,.14) !important; color:#e2e8f0 !important; }
+        #topTabBar button.text-primary{ background:linear-gradient(90deg,var(--ui-accent),#f0433a) !important;
+            color:#fff !important; box-shadow:0 8px 18px -8px rgba(220,38,38,.75); }
+        #topTabBar button:active{ transform:scale(.98); }
+
+        /* 内容区 */
+        main{ margin-left:var(--ui-sidebar-w); padding-top:var(--ui-header-h) !important; }
+        main .bg-surface{ box-shadow:var(--ui-card-shadow); }
+        main .rounded-xl, main .rounded-2xl{ border-radius:16px !important; }
+        main .border-border{ border-color:var(--ui-line) !important; }
+
+        /* 拖放区 */
+        #dropZone{ background:linear-gradient(180deg,#fff 0%,#fff7f7 100%) !important;
+            border-color:#f3c2c2 !important; transition:border-color .2s,box-shadow .2s,transform .2s; }
+        #dropZone:hover{ border-color:#f87171 !important; box-shadow:0 12px 28px -16px rgba(220,38,38,.35); }
+
+        /* 按钮与表单 */
+        button{ transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s,transform .12s; }
+        button:active:not(:disabled){ transform:translateY(1px); }
+        button:disabled{ opacity:.55; cursor:not-allowed; }
+        .bg-primary{ background:linear-gradient(180deg,#e53232,var(--ui-accent)) !important;
+            box-shadow:0 8px 18px -10px rgba(220,38,38,.8); }
+        .bg-primary:hover{ background:linear-gradient(180deg,var(--ui-accent),var(--ui-accent-dark)) !important; }
+        input[type="text"],input[type="number"],input[type="password"],input:not([type]),select,textarea{
+            border-radius:10px !important; }
+        input:focus,select:focus,textarea:focus{ outline:none !important; border-color:#f87171 !important;
+            box-shadow:0 0 0 3px rgba(220,38,38,.14) !important; }
+        input[type="checkbox"],input[type="radio"]{ accent-color:var(--ui-accent); width:16px; height:16px; }
+
+        /* 表格 */
+        table{ font-size:13.5px; }
+        thead th{ position:sticky; top:0; background:#f8fafc; color:#475569; font-weight:600;
+            padding-top:10px !important; padding-bottom:10px !important; z-index:1; }
+        tbody tr{ transition:background-color .15s; }
+        tbody tr:hover{ background:#f8fafc; }
+
+        /* 文件列表 / 空状态 / 状态标签 */
+        .file-item:hover{ background-color:#fff7f7 !important; }
+        .status-badge{ padding:3px 10px; font-weight:600; letter-spacing:.02em; }
+        #emptyState,#logEmptyState,#statsEmptyState{ color:#94a3b8; }
+        #overallProgressBar{ background:linear-gradient(90deg,#f0433a,var(--ui-accent)) !important; }
+
+        /* 弹窗与遮罩 */
+        #convertingOverlay{ background:rgba(15,23,42,.5) !important; backdrop-filter:blur(6px); }
+        [role="dialog"], .modal-content{ border-radius:20px !important; box-shadow:0 24px 60px -20px rgba(2,6,23,.45) !important; }
+
+        /* 窄窗口：导航收起为图标栏 */
+        @media (max-width:900px){
+            :root{ --ui-sidebar-w:72px; }
+            #topTabBar{ padding:16px 10px; }
+            #topTabBar::before{ display:none; }
+            #topTabBar button{ justify-content:center !important; padding:12px 0 !important; font-size:0 !important; }
+            #topTabBar button .material-symbols-outlined{ font-size:22px !important; }
+        }
     </style>
 </head>
 <body class="bg-background text-slate-800 min-h-screen">
