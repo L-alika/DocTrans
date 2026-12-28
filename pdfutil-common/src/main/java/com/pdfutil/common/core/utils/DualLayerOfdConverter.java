@@ -15,7 +15,6 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * 双层 OFD 转换工具 - OFDRW 方案
@@ -109,10 +108,10 @@ public class DualLayerOfdConverter {
                 int imgW = 0;
                 int imgH = 0;
                 try {
-                    java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new File(inputPath));
-                    if (img != null) {
-                        imgW = img.getWidth();
-                        imgH = img.getHeight();
+                    int[] imgSize = ImageSizeUtil.readSize(new File(inputPath));
+                    if (imgSize != null) {
+                        imgW = imgSize[0];
+                        imgH = imgSize[1];
                     }
                 } catch (Exception e) {
                     log.warn("无法读取图片尺寸进行 DPI 推断: {}", inputPath, e);
@@ -241,10 +240,10 @@ public class DualLayerOfdConverter {
                 int imgW = 0;
                 int imgH = 0;
                 try {
-                    java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new File(inputPath));
-                    if (img != null) {
-                        imgW = img.getWidth();
-                        imgH = img.getHeight();
+                    int[] imgSize = ImageSizeUtil.readSize(new File(inputPath));
+                    if (imgSize != null) {
+                        imgW = imgSize[0];
+                        imgH = imgSize[1];
                     }
                 } catch (Exception e) {
                     log.warn("无法读取图片尺寸进行 DPI 推断: {}", inputPath, e);
@@ -273,7 +272,7 @@ public class DualLayerOfdConverter {
             } else {
                 log.info("调用本地 OCR 并发识别图片，页面总数={}", imagePaths.size());
                 LocalOcrClient ocrClient = new LocalOcrClient();
-                ocrResult = recognizeImagesWithConcurrency(ocrClient, imagePaths);
+                ocrResult = ocrClient.recognizeImagesConcurrently(imagePaths);
             }
 
             // OCR/文本层页数必须与页面数一致，否则文字层会错页
@@ -742,157 +741,6 @@ public class DualLayerOfdConverter {
     }
 
     /**
-     * 并发OCR识别多张图片，利用 max-concurrent 配置
-     *
-     * @param ocrClient OCR客户端
-     * @param imagePaths 所有图片路径
-     * @return 合并的OCR结果
-     * @throws Exception 识别失败时抛出异常
-     */
-    private static com.fasterxml.jackson.databind.JsonNode recognizeImagesWithConcurrency(
-            LocalOcrClient ocrClient, List<String> imagePaths) throws Exception {
-
-        int totalImages = imagePaths.size();
-        int maxConcurrent = Integer.getInteger("pdfutil.pdf.localOcrMaxConcurrent", 4);
-
-        log.info("启用并发OCR识别: 总页数={}, 最大并发数={}", totalImages, maxConcurrent);
-
-        // 如果图片数量少，直接批量处理
-        if (totalImages <= maxConcurrent) {
-            log.info("图片数量较少({})，直接批量处理", totalImages);
-            return ocrClient.recognizeImages(imagePaths);
-        }
-
-        // 分批处理：每批大小 ≈ maxConcurrent，但不超过10张/批（避免单批时间过长）
-        int batchSize = Math.min(maxConcurrent, Math.max(1, totalImages / 4));
-        int batchCount = (totalImages + batchSize - 1) / batchSize;
-
-        log.info("分批策略: 每批{}张图片，共{}批", batchSize, batchCount);
-
-        // 创建专用线程池以控制并发数并避免干扰 ForkJoinPool.commonPool()
-        int poolSize = Math.max(1, Math.min(maxConcurrent, batchCount));
-        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(
-                poolSize,
-                new java.util.concurrent.ThreadFactory() {
-                    private final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger(1);
-                    @Override
-                    public Thread newThread(Runnable r) {
-                        Thread thread = new Thread(r);
-                        thread.setName("ofd-ocr-pool-" + count.getAndIncrement());
-                        thread.setDaemon(true);
-                        return thread;
-                    }
-                }
-        );
-
-        try {
-            // 使用并发工具分批处理
-            @SuppressWarnings("unchecked")
-            java.util.concurrent.CompletableFuture<com.fasterxml.jackson.databind.JsonNode>[] futures =
-                new java.util.concurrent.CompletableFuture[batchCount];
-
-            for (int i = 0; i < batchCount; i++) {
-                int startIdx = i * batchSize;
-                int endIdx = Math.min(startIdx + batchSize, totalImages);
-                List<String> batchImages = imagePaths.subList(startIdx, endIdx);
-                int batchNum = i + 1;
-
-                log.info("准备第{}/{}批: 图片{}-{}", batchNum, batchCount, startIdx + 1, endIdx);
-
-                futures[i] = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-                    try {
-                        long startTime = System.currentTimeMillis();
-                        log.info("开始处理第{}批: {}张图片", batchNum, batchImages.size());
-                        com.fasterxml.jackson.databind.JsonNode batchResult = ocrClient.recognizeImages(batchImages);
-                        long duration = System.currentTimeMillis() - startTime;
-                        log.info("第{}批处理完成: 耗时{}ms", batchNum, duration);
-                        return batchResult;
-                    } catch (Exception e) {
-                        log.error("第{}批处理失败: {}", batchNum, e.getMessage(), e);
-                        throw new RuntimeException("第" + batchNum + "批OCR识别失败: " + e.getMessage(), e);
-                    }
-                }, executor);
-            }
-
-            // 等待所有批次完成并合并结果
-            log.info("等待所有{}批OCR结果...", batchCount);
-
-            // 收集所有批次的异常信息
-            java.util.List<Exception> batchExceptions = new java.util.ArrayList<>();
-            com.fasterxml.jackson.databind.JsonNode[] batchResults = new com.fasterxml.jackson.databind.JsonNode[batchCount];
-
-            for (int idx = 0; idx < batchCount; idx++) {
-                try {
-                    batchResults[idx] = futures[idx].get();
-                } catch (Exception e) {
-                    String errorMsg = "获取第" + (idx + 1) + "批结果失败: " + e.getMessage();
-                    log.error(errorMsg, e);
-                    batchExceptions.add(new RuntimeException(errorMsg, e));
-                }
-            }
-
-            // 如果有任何批次失败，抛出异常
-            if (!batchExceptions.isEmpty()) {
-                throw new RuntimeException(
-                    "OCR识别失败: " + batchExceptions.size() + "个批次处理失败, " +
-                    "失败批次: " + batchExceptions.stream()
-                        .map(e -> e.getMessage().substring(0, Math.min(50, e.getMessage().length())))
-                        .collect(java.util.stream.Collectors.joining("; ")),
-                    batchExceptions.get(0)
-                );
-            }
-
-            com.fasterxml.jackson.databind.JsonNode[] results = batchResults;
-
-            // 合并所有批次的OCR结果
-            return mergeOcrResults(results, totalImages);
-        } finally {
-            executor.shutdown();
-        }
-    }
-
-    /**
-     * 合并多个批次的OCR结果
-     *
-     * @param results 各批次的OCR结果
-     * @param totalImages 总图片数
-     * @return 合并后的OCR结果
-     */
-    private static com.fasterxml.jackson.databind.JsonNode mergeOcrResults(
-            com.fasterxml.jackson.databind.JsonNode[] results, int totalImages) {
-
-        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        com.fasterxml.jackson.databind.node.ArrayNode mergedPages = mapper.createArrayNode();
-        int totalRecognized = 0;
-
-        for (com.fasterxml.jackson.databind.JsonNode batchResult : results) {
-            if (batchResult != null && batchResult.has("pages")) {
-                com.fasterxml.jackson.databind.JsonNode batchPages = batchResult.get("pages");
-                if (batchPages.isArray()) {
-                    for (com.fasterxml.jackson.databind.JsonNode page : batchPages) {
-                        mergedPages.add(page);
-                    }
-                    totalRecognized += batchPages.size();
-                }
-            }
-        }
-
-        // 构建合并后的结果
-        com.fasterxml.jackson.databind.node.ObjectNode mergedResult = mapper.createObjectNode();
-        mergedResult.set("pages", mergedPages);
-        mergedResult.put("page_count", totalRecognized);
-
-        log.info("合并OCR结果完成: 总页数={}, 识别页数={}", totalImages, totalRecognized);
-
-        if (totalRecognized != totalImages) {
-            throw new RuntimeException("OCR 识别页数与输入页数不一致: OCR " + totalRecognized
-                    + " 页，输入 " + totalImages + " 页");
-        }
-
-        return mergedResult;
-    }
-
-    /**
      * 检查 PDF 是否包含可搜索文本层
      *
      * @param pdfPath PDF 文件路径
@@ -1225,11 +1073,11 @@ public class DualLayerOfdConverter {
                     int imgW = 0;
                     int imgH = 0;
                     try {
-                        java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(inputFile);
-                        if (img != null) {
-                            imgW = img.getWidth();
-                            imgH = img.getHeight();
-                        }
+                    int[] imgSize = ImageSizeUtil.readSize(inputFile);
+                    if (imgSize != null) {
+                        imgW = imgSize[0];
+                        imgH = imgSize[1];
+                    }
                     } catch (Exception e) {
                         log.warn("无法读取图片尺寸进行 DPI 推断: {}", inputPath, e);
                     }
@@ -1293,37 +1141,16 @@ public class DualLayerOfdConverter {
             int ocrCount = imagesToOcr.size();
             if (ocrCount > 0) {
                 LocalOcrClient ocrClient = new LocalOcrClient();
-                int maxConcurrent = Integer.getInteger("pdfutil.pdf.localOcrMaxConcurrent", 4);
-                int batchSize = Math.min(maxConcurrent, Math.max(1, ocrCount / 4));
-                int batchCount = (ocrCount + batchSize - 1) / batchSize;
-
-                log.info("启用并发OCR识别 (仅对未含文本层页面): 需要OCR页数={}, 最大并发数={}, 分{}批处理", ocrCount, maxConcurrent, batchCount);
-
-                int ocrResultIdx = 0;
-                for (int batchIdx = 0; batchIdx < batchCount; batchIdx++) {
-                    int startIdx = batchIdx * batchSize;
-                    int endIdx = Math.min(startIdx + batchSize, ocrCount);
-                    List<String> batchImages = imagesToOcr.subList(startIdx, endIdx);
-
-                    log.info("处理第{}/{}批: 图片{}-{}", batchIdx + 1, batchCount, startIdx + 1, endIdx);
-
-                    try {
-                        com.fasterxml.jackson.databind.JsonNode batchResult = ocrClient.recognizeImages(batchImages);
-                        com.fasterxml.jackson.databind.JsonNode batchPages = batchResult.get("pages");
-                        if (batchPages == null || !batchPages.isArray()
-                                || batchPages.size() != batchImages.size()) {
-                            throw new RuntimeException("OCR 结果页数与本批页面数不一致: OCR "
-                                    + (batchPages == null ? 0 : batchPages.size())
-                                    + " 页，本批 " + batchImages.size() + " 页");
-                        }
-                        for (com.fasterxml.jackson.databind.JsonNode page : batchPages) {
-                            int originalIdx = ocrImageIndices.get(ocrResultIdx++);
-                            allPages.set(originalIdx, page);
-                        }
-                    } catch (Exception e) {
-                        log.error("第{}批OCR识别失败: {}", batchIdx + 1, e.getMessage(), e);
-                        throw new RuntimeException("第" + (batchIdx + 1) + "批OCR识别失败: " + e.getMessage(), e);
-                    }
+                log.info("启用并发OCR识别 (仅对未含文本层页面): 需要OCR页数={}", ocrCount);
+                com.fasterxml.jackson.databind.JsonNode ocrResult =
+                        ocrClient.recognizeImagesConcurrently(imagesToOcr);
+                com.fasterxml.jackson.databind.JsonNode ocrPages = ocrResult.get("pages");
+                if (ocrPages == null || !ocrPages.isArray() || ocrPages.size() != ocrCount) {
+                    throw new RuntimeException("OCR 结果页数与待识别页面数不一致: OCR "
+                            + (ocrPages == null ? 0 : ocrPages.size()) + " 页，待识别 " + ocrCount + " 页");
+                }
+                for (int i = 0; i < ocrCount; i++) {
+                    allPages.set(ocrImageIndices.get(i), ocrPages.get(i));
                 }
             }
 

@@ -501,26 +501,18 @@ public class DualLayerPdfConverter {
                 imagePath = inputPath;
                 log.info("图片输入（无损）: {}", imagePath);
 
-                // 获取图片尺寸
-                java.awt.image.BufferedImage image = null;
+                // 获取图片尺寸（只读文件头，不全量解码）
+                int[] imageSize;
                 try {
-                    image = javax.imageio.ImageIO.read(new File(imagePath));
+                    imageSize = ImageSizeUtil.readSize(new File(imagePath));
                 } catch (Exception e) {
                     throw new RuntimeException("无法读取图片: " + imagePath + "。错误: " + e.getMessage() + "。详细原因: " + getDetailedImageErrorInfo(new File(imagePath)), e);
                 }
-                if (image == null) {
+                if (imageSize == null) {
                     throw new RuntimeException("无法读取图片: " + imagePath + "。该图片格式不被支持，或已损坏。详细原因: " + getDetailedImageErrorInfo(new File(imagePath)));
                 }
-                try {
-                    imageWidth = image.getWidth();
-                    imageHeight = image.getHeight();
-                } finally {
-                    // 【内存优化】立即释放图片像素数据
-                    if (image != null) {
-                        image.flush();
-                        image = null;
-                    }
-                }
+                imageWidth = imageSize[0];
+                imageHeight = imageSize[1];
 
                 log.info("原始图片尺寸: {}x{} 像素", imageWidth, imageHeight);
 
@@ -540,24 +532,17 @@ public class DualLayerPdfConverter {
                 imageWidths = new int[imagePaths.length];
                 imageHeights = new int[imagePaths.length];
                 for (int pageIndex = 0; pageIndex < imagePaths.length; pageIndex++) {
-                    java.awt.image.BufferedImage image = null;
+                    int[] pageSize;
                     try {
-                        image = javax.imageio.ImageIO.read(new File(imagePaths[pageIndex]));
+                        pageSize = ImageSizeUtil.readSize(new File(imagePaths[pageIndex]));
                     } catch (Exception e) {
                         throw new RuntimeException("无法读取转换后的图片: " + imagePaths[pageIndex] + "。错误: " + e.getMessage() + "。详细原因: " + getDetailedImageErrorInfo(new File(imagePaths[pageIndex])), e);
                     }
-                    if (image == null) {
+                    if (pageSize == null) {
                         throw new RuntimeException("无法读取转换后的图片: " + imagePaths[pageIndex] + "。该图片格式不被支持，或已损坏。详细原因: " + getDetailedImageErrorInfo(new File(imagePaths[pageIndex])));
                     }
-                    try {
-                        imageWidths[pageIndex] = image.getWidth();
-                        imageHeights[pageIndex] = image.getHeight();
-                    } finally {
-                        // 【内存优化】立即释放图片像素数据
-                        if (image != null) {
-                            image.flush();
-                        }
-                    }
+                    imageWidths[pageIndex] = pageSize[0];
+                    imageHeights[pageIndex] = pageSize[1];
                 }
                 imageWidth = imageWidths[0];
                 imageHeight = imageHeights[0];
@@ -738,50 +723,23 @@ public class DualLayerPdfConverter {
     private static String performRapidOcrRecognition(String[] inputPaths) throws Exception {
         String pythonPath = getPythonPath();
         String rapidOcrScript = getRapidOcrScriptPath();
-
-        // 构建命令
-        List<String> commandList = new ArrayList<>();
-        commandList.add(pythonPath);
-        commandList.add(rapidOcrScript);
-        for (String inputPath : inputPaths) {
-            commandList.add(inputPath);
+        if (rapidOcrScript == null || rapidOcrScript.isEmpty()) {
+            throw new RuntimeException("未找到 RapidOCR 脚本 (rapidocr_wrapper.py)，请检查 rapidocr.script.path 配置");
         }
-        String[] command = commandList.toArray(new String[0]);
 
-        log.info("RapidOCR 命令: {} (共 {} 张图片)", String.join(" ", command), inputPaths.length);
-
-        // 【修复】合并错误流，避免 stderr 缓冲区填满导致进程阻塞
-        // RapidOCR 的进度信息输出到 stderr，必须读取否则会阻塞
-        // 【超时优化】批量OCR识别需要更长时间（105张图片可能需要10-20分钟）
-        int timeoutSeconds = Math.max(300, inputPaths.length * 10);  // 每张图片最多10秒
-        String output = execCommandWithOutput(command, true, timeoutSeconds);
-
-        // 验证输出是有效的JSON
-        if (output == null || output.trim().isEmpty()) {
+        // 走 LocalOcrClient 常驻池 + 分片并发，避免每文件新起 Python 重载模型；
+        // 超时语义与原实现一致：max(300, 页数*10) 秒（分片并行，各分片共用该上限）。
+        int timeoutSeconds = Math.max(300, inputPaths.length * 10);
+        log.info("RapidOCR 常驻池并发识别: 共 {} 张图片, 超时 {} 秒", inputPaths.length, timeoutSeconds);
+        LocalOcrClient ocrClient = new LocalOcrClient(
+                pythonPath, rapidOcrScript, null, null, timeoutSeconds * 1000);
+        com.fasterxml.jackson.databind.JsonNode result =
+                ocrClient.recognizeImagesConcurrently(java.util.Arrays.asList(inputPaths));
+        if (result == null || !result.has("pages")) {
             throw new RuntimeException("RapidOCR 返回空结果");
         }
-
-        // 【修复】从混合输出中提取JSON（RapidOCR的进度信息在stderr，JSON结果在stdout最后一行）
-        String jsonOutput = output.trim();
-        if (jsonOutput.contains("\n")) {
-            // JSON 是最后一行（进度信息在前面的行中）
-            String[] lines = jsonOutput.split("\n");
-            for (int i = lines.length - 1; i >= 0; i--) {
-                String line = lines[i].trim();
-                if (line.startsWith("{")) {
-                    jsonOutput = line;
-                    break;
-                }
-            }
-        }
-
-        // 验证是有效JSON
-        if (!jsonOutput.startsWith("{")) {
-            throw new RuntimeException("RapidOCR 返回非JSON格式: " + jsonOutput.substring(0, Math.min(100, jsonOutput.length())));
-        }
-
         log.info("RapidOCR 识别成功");
-        return jsonOutput;
+        return result.toString();
     }
 
     /**

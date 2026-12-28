@@ -2,6 +2,7 @@ package com.pdfutil.pdf.service;
 
 import com.pdfutil.common.core.utils.DualLayerPdfConverter;
 import com.pdfutil.common.core.utils.WordToPdfConverter;
+import com.pdfutil.common.core.utils.ImageSizeUtil;
 import com.pdfutil.common.core.utils.LocalOcrClient;
 import com.pdfutil.common.config.PdfUtilConfig;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,8 +16,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -924,7 +923,7 @@ public class PdfConvertSimpleService {
                 try {
                     // Step 1: 批量OCR识别当前批次的图片
                     log.info("  Step 1: 批量OCR识别 {} 张图片", batchFiles.size());
-                    JsonNode batchOcrResult = ocrClient.recognizeImages(batchFiles);
+                    JsonNode batchOcrResult = ocrClient.recognizeImagesConcurrently(batchFiles);
 
                     JsonNode pagesNode = batchOcrResult.get("pages");
                     if (pagesNode == null || !pagesNode.isArray()) {
@@ -957,20 +956,13 @@ public class PdfConvertSimpleService {
                             // 获取该图片对应的OCR结果
                             JsonNode pageResult = pagesNode.get(i);
 
-                            // 获取图片尺寸
-                            BufferedImage image = ImageIO.read(new File(imagePath));
-                            if (image == null) {
+                            // 获取图片尺寸（只读文件头，不全量解码）
+                            int[] imageSize = ImageSizeUtil.readSize(new File(imagePath));
+                            if (imageSize == null) {
                                 throw new IOException("无法读取图片: " + imagePath);
                             }
-                            int width;
-                            int height;
-                            try {
-                                width = image.getWidth();
-                                height = image.getHeight();
-                            } finally {
-                                // 【修复】确保图片资源被释放
-                                image.flush();
-                            }
+                            int width = imageSize[0];
+                            int height = imageSize[1];
 
                             // 使用OCR结果生成双层PDF
                             generateDualLayerPdf(imagePath, outputPath, pageResult, width, height);
@@ -981,16 +973,6 @@ public class PdfConvertSimpleService {
                         } catch (Exception e) {
                             log.error("  双层PDF生成失败: {}", imagePath, e);
                             results.put(imagePath, null);
-                        }
-                    }
-
-                    // 批次间短暂休息，释放资源
-                    if (batchIndex < totalBatches - 1) {
-                        try {
-                            Thread.sleep(500);
-                            log.debug("批次间休息 500ms");
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
                         }
                     }
 

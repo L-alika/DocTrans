@@ -1,5 +1,6 @@
 package com.pdfutil.pdf.utils;
 
+import com.pdfutil.common.core.utils.ImageSizeUtil;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -18,10 +19,8 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-import javax.imageio.ImageIO;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -727,10 +726,13 @@ public class HocrTextLayerAdder {
     private static void createPdfFromImageAndHocr(String imagePath, List<TextBlock> textBlocks, String outputPath) throws Exception {
         log.info("从图片创建PDF: {}", imagePath);
 
-        // 加载图片
-        BufferedImage bufferedImage = ImageIO.read(new File(imagePath));
-        float imageWidth = bufferedImage.getWidth();
-        float imageHeight = bufferedImage.getHeight();
+        // 读取图片尺寸（只读文件头，不全量解码）
+        int[] imageSize = ImageSizeUtil.readSize(new File(imagePath));
+        if (imageSize == null) {
+            throw new IOException("无法读取图片: " + imagePath);
+        }
+        float imageWidth = imageSize[0];
+        float imageHeight = imageSize[1];
 
         log.info("图片尺寸: {} x {}", imageWidth, imageHeight);
 
