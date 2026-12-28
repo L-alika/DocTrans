@@ -1352,6 +1352,8 @@ function renderQc() {
         let activeArchiveField = document.getElementById('archiveField_1');
         let archiveSelectionStart = null;
         let archiveObjectUrl = null;
+        // 预览请求序号：翻页/切文件后，旧请求的迟到响应必须丢弃，避免覆盖当前预览
+        let archivePreviewRequestSeq = 0;
 
         // 复制功能相关元素
         const copyInputPath = document.getElementById('copyInputPath');
@@ -2274,6 +2276,7 @@ function renderQc() {
 
         async function loadArchivePreview(page) {
             if (!activeArchiveFile) return;
+            const requestSeq = ++archivePreviewRequestSeq;
             archiveCurrentPage = Math.max(1, Math.min(page, archivePageCount));
             archivePageInfo.textContent = `${archiveCurrentPage} / ${archivePageCount}`;
             archivePrevPageBtn.disabled = archiveCurrentPage <= 1;
@@ -2293,10 +2296,12 @@ function renderQc() {
                 fetch(`${API_BASE}/api/pdf/archive-preview?path=${encodeURIComponent(activeArchiveFile.path)}&page=${archiveCurrentPage}&_=${Date.now()}`)
                     .then(resp => { if (!resp.ok) throw new Error('预览加载失败'); return resp.blob(); })
                     .then(blob => {
+                        if (requestSeq !== archivePreviewRequestSeq) return; // 已翻页/切文件，丢弃过期响应
                         archiveObjectUrl = URL.createObjectURL(blob);
                         archivePreviewImage.src = archiveObjectUrl;
                     })
                     .catch(() => {
+                        if (requestSeq !== archivePreviewRequestSeq) return; // 过期请求的失败不影响当前预览
                         archivePreviewStage.classList.add('hidden');
                         archivePreviewEmpty.classList.remove('hidden');
                     });

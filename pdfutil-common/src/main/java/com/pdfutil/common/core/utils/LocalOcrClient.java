@@ -285,10 +285,15 @@ public class LocalOcrClient {
      * 并发批量 OCR：按 localOcrMaxConcurrent 分片提交常驻池并行识别，
      * 按输入顺序合并 pages 并校验页数。
      *
-     * 并发安全：分片数不超过信号量总许可数；每个分片在 recognizeImages 内
+     * 并发安全：执行线程数不超过信号量总许可数；每个分片在 recognizeImages 内
      * 原子获取许可（大图分片可能需要多个许可），等待中的分片不持有许可，
      * 因此不会死锁，最坏情况退化为部分串行。分片内仍走常驻池，
      * 避免每文件新起 Python 进程重载模型。
+     *
+     * 单请求页数上限为 localOcrMaxConcurrent（与原 OFD 分批口径一致）：
+     * recognizeImages 对整个请求套用固定 executeTimeout，Python 端逐页串行
+     * 处理，若按总页数均分到少数大分片，大文档单分片耗时会超过超时被误杀；
+     * 故切成有界小批，排队在执行线程池上滚动调度。
      *
      * @param imageFilePaths 图片文件路径列表
      * @return 合并后的 OCR 结果，pages 顺序与输入一致
@@ -299,17 +304,18 @@ public class LocalOcrClient {
             throw new IllegalArgumentException("图片文件列表不能为空");
         }
         int total = imageFilePaths.size();
-        int shardCount = Math.min(getMaxConcurrent(), total);
-        if (shardCount <= 1) {
+        int maxConcurrent = getMaxConcurrent();
+        if (maxConcurrent <= 1 || total <= 1) {
             return recognizeImages(imageFilePaths);
         }
-        int shardSize = (total + shardCount - 1) / shardCount;
-        // 按实际分片大小重算分片数，避免尾部分片为空
-        shardCount = (total + shardSize - 1) / shardSize;
-        log.info("并发 OCR 识别: 总页数={}, 分片数={}, 每片约{}页", total, shardCount, shardSize);
+        // 单批页数有界（见方法注释）：小批量按并发均分以用满池子，
+        // 大批量单批封顶为 maxConcurrent 页，批次数随总页数增长、滚动调度
+        int shardSize = Math.min(maxConcurrent, (total + maxConcurrent - 1) / maxConcurrent);
+        int shardCount = (total + shardSize - 1) / shardSize;
+        log.info("并发 OCR 识别: 总页数={}, 分片数={}, 每片至多{}页", total, shardCount, shardSize);
 
         java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(
-                shardCount, r -> {
+                Math.min(maxConcurrent, shardCount), r -> {
                     Thread t = new Thread(r, "OcrConcurrentShard");
                     t.setDaemon(true);
                     return t;
