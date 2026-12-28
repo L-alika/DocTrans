@@ -30,7 +30,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -39,7 +44,8 @@ import java.util.concurrent.TimeUnit;
  * 批量任务中心引擎：任务持久化、断点续跑、暂停/继续/取消/失败重试。
  *
  * 存储：数据目录下 tasks.json（与 records.json 同目录、同为原子写）。
- * 执行：单线程队列逐个文件转换，复用 PdfConvertSimpleService.convertToDirectory，
+ * 执行：单协调线程调度、任务内有界文件级并发转换（见 fileParallelism），
+ *       复用 PdfConvertSimpleService.convertToDirectory，
  *       与现有目录批量转换共用输出路径规则；每个文件同时写一条 PdfConvertRecord，
  *       保持现有记录/日志页面可见。
  * 续跑语义：启动时 RUNNING/QUEUED 任务置 PAUSED；无论任务当时是
@@ -72,6 +78,16 @@ public class BatchTaskService {
 
     @Value("${pdfutil.pdf.dataDir:${user.home}/.pdfutil/data}")
     private String dataDir;
+
+    /**
+     * 文件级并发数：默认 2。OCR 页级并发已由 LocalOcrClient 信号量
+     * （pdfutil.pdf.localOcrMaxConcurrent，默认 4）统一限流，文件级并发
+     * 只负责把转换流水线（渲染/写盘/Office 转换）重叠起来喂满 OCR 池；
+     * 上限同时受 OCR 并发预算约束，避免文件数 × 页分片线程超订。
+     * 设为 1 即退回原逐个文件串行语义。
+     */
+    @Value("${pdfutil.pdf.batchFileParallelism:2}")
+    private int batchFileParallelism = 2;
 
     @Autowired
     private PdfConvertSimpleService pdfConvertSimpleService;
@@ -440,6 +456,13 @@ public class BatchTaskService {
         });
     }
 
+    /** 有效文件级并发：配置值夹在 [1, OCR 并发预算] 内，预算口径与 LocalOcrClient 一致 */
+    int fileParallelism() {
+        int ocrBudget = Integer.getInteger("pdfutil.pdf.localOcrMaxConcurrent", 4);
+        ocrBudget = Math.max(1, Math.min(16, ocrBudget));
+        return Math.max(1, Math.min(Math.min(batchFileParallelism, 4), ocrBudget));
+    }
+
     private void runTask(String taskId) {
         BatchTask task = tasks.get(taskId);
         if (task == null) {
@@ -453,37 +476,115 @@ public class BatchTaskService {
             touch(task);
             persist();
         }
-        while (true) {
-            BatchTask.FileItem next = null;
-            synchronized (lock) {
-                if ("PAUSED".equals(task.getStatus()) || "CANCELLED".equals(task.getStatus())) {
-                    // 停下前强制刷盘，补齐 checkpoint 节流期间未落盘的文件状态
-                    persist();
-                    log.info("批量任务在文件边界停下: id={}, status={}", taskId, task.getStatus());
-                    return;
-                }
-                for (BatchTask.FileItem item : task.getFiles()) {
-                    if ("PENDING".equals(item.getStatus())) {
-                        next = item;
-                        break;
+        int parallelism = fileParallelism();
+        ExecutorService filePool = Executors.newFixedThreadPool(parallelism, r -> {
+            Thread t = new Thread(r, "BatchTask-FileWorker");
+            t.setDaemon(true);
+            return t;
+        });
+        ExecutorCompletionService<BatchTask.FileItem> completion =
+                new ExecutorCompletionService<>(filePool);
+        // 在途文件名（小写）：同名文件可能解析到同一输出路径，串行化避免并发写同一目标
+        Set<String> inFlightNames = new HashSet<>();
+        int inFlight = 0;
+        try {
+            while (true) {
+                boolean stopping;
+                synchronized (lock) {
+                    stopping = "PAUSED".equals(task.getStatus())
+                            || "CANCELLED".equals(task.getStatus());
+                    // 暂停/取消只在文件边界生效：不再认领新文件，在途文件跑完后停下
+                    while (!stopping && inFlight < parallelism) {
+                        BatchTask.FileItem next = claimNextPending(task, inFlightNames);
+                        if (next == null) {
+                            break;
+                        }
+                        inFlightNames.add(next.getName().toLowerCase(Locale.ROOT));
+                        inFlight++;
+                        completion.submit(() -> {
+                            try {
+                                convertOne(task, next);
+                            } catch (Throwable t) {
+                                // convertOne 已捕获 Exception；Error 兜底落 FAILED，
+                                // 避免文件永久 RUNNING 且同名占用不释放
+                                log.error("批量任务文件执行 Error: taskId={}, file={}",
+                                        task.getId(), next.getPath(), t);
+                                synchronized (lock) {
+                                    if ("RUNNING".equals(next.getStatus())) {
+                                        next.setStatus("FAILED");
+                                        next.setError(String.valueOf(t));
+                                        next.setFinishedAt(System.currentTimeMillis());
+                                        touch(task);
+                                        persistCheckpoint();
+                                    }
+                                }
+                            }
+                            return next;
+                        });
+                    }
+                    if (inFlight == 0) {
+                        if (stopping) {
+                            // 停下前强制刷盘，补齐 checkpoint 节流期间未落盘的文件状态
+                            persist();
+                            log.info("批量任务在文件边界停下: id={}, status={}", taskId, task.getStatus());
+                        } else if (countByStatus(task, "PENDING") == 0) {
+                            finishTask(task);
+                            persist();
+                        } else {
+                            // 仍有 PENDING 但全部被同名在途规则挡住且无在途文件：
+                            // 理论上不可达（无在途时认领必成功），兜底按完成处理防死循环
+                            log.warn("批量任务无可认领文件且无在途文件，按完成收尾: id={}", taskId);
+                            finishTask(task);
+                            persist();
+                        }
+                        return;
                     }
                 }
-                if (next == null) {
-                    finishTask(task);
-                    persist();
+                // 等任意一个在途文件完成，再回循环补位/判断停下
+                try {
+                    BatchTask.FileItem done = completion.take().get();
+                    synchronized (lock) {
+                        inFlightNames.remove(done.getName().toLowerCase(Locale.ROOT));
+                    }
+                    inFlight--;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    log.warn("批量任务协调线程被中断: id={}", taskId);
                     return;
+                } catch (ExecutionException e) {
+                    // convertOne 内部已捕获全部异常并落状态，这里仅兜底计数
+                    log.error("批量任务文件执行异常（已兜底）: id={}", taskId, e.getCause());
+                    inFlight--;
                 }
-                next.setStatus("RUNNING");
-                next.setAttempts(next.getAttempts() + 1);
-                next.setStartedAt(System.currentTimeMillis());
-                next.setError(null);
-                touch(task);
-                // 不为 RUNNING 标记单独写盘：崩溃后该文件在磁盘上仍为 PENDING
-                // （或上次 checkpoint 的状态），重启恢复会续跑并覆盖半成品；
-                // 若暂停/取消后关闭应用，落盘的 RUNNING 也会被恢复逻辑重置。
             }
-            convertOne(task, next);
+        } finally {
+            filePool.shutdown();
         }
+    }
+
+    /**
+     * 认领下一个 PENDING 文件并标记 RUNNING；跳过与在途文件同名的文件
+     * （可能写同一输出路径）。调用方须持有 lock。无可认领文件返回 null。
+     */
+    private BatchTask.FileItem claimNextPending(BatchTask task, Set<String> inFlightNames) {
+        for (BatchTask.FileItem item : task.getFiles()) {
+            if (!"PENDING".equals(item.getStatus())) {
+                continue;
+            }
+            if (inFlightNames.contains(item.getName().toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            item.setStatus("RUNNING");
+            item.setAttempts(item.getAttempts() + 1);
+            item.setStartedAt(System.currentTimeMillis());
+            item.setError(null);
+            touch(task);
+            // 不为 RUNNING 标记单独写盘：崩溃后该文件在磁盘上仍为 PENDING
+            // （或上次 checkpoint 的状态），重启恢复会续跑并覆盖半成品；
+            // 若暂停/取消后关闭应用，落盘的 RUNNING 也会被恢复逻辑重置。
+            return item;
+        }
+        return null;
     }
 
     private void finishTask(BatchTask task) {
