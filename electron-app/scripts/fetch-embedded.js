@@ -1,7 +1,8 @@
 // 仅在构建机下载。--check 不联网，完整离线版必须包含 Office 支持。
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
+const { createHash } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { spawnSync } = require('child_process');
 
 const APP_DIR = path.join(__dirname, '..');
@@ -15,6 +16,8 @@ const ARTIFACTS = [
     file: '01_jdk-11.0.30.7-hotspot.zip',
     label: 'Temurin JDK 11.0.30+7 便携 zip（Eclipse Adoptium 官方 API）',
     url: 'https://api.adoptium.net/v3/binary/version/jdk-11.0.30%2B7/windows/x64/jdk/hotspot/normal/eclipse',
+    direct: 'https://github.com/adoptium/temurin11-binaries/releases/download/jdk-11.0.30%2B7/OpenJDK11U-jdk_x64_windows_hotspot_11.0.30_7.zip',
+    sha256: '925a63cb019fd605579e639980e99abefb3186e79f36979183dc45b294d6bf0f',
     magic: 'zip',
     minBytes: 50 * 1024 * 1024,
   },
@@ -106,71 +109,42 @@ function magicOk(filePath, magic) {
   return true;
 }
 
-function download(url, destPath, redirectsLeft) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'DocTrans-fetch-embedded' } }, (res) => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
-        res.resume();
-        if (!res.headers.location || redirectsLeft <= 0) {
-          reject(new Error(`重定向异常（HTTP ${res.statusCode}）: ${url}`));
-          return;
-        }
-        download(new URL(res.headers.location, url).toString(), destPath, redirectsLeft - 1)
-          .then(resolve, reject);
-        return;
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(new Error(`HTTP ${res.statusCode}: ${url}`));
-        return;
-      }
-      const tmpPath = destPath + '.part';
-      const out = fs.createWriteStream(tmpPath);
-      let settled = false;
-      const fail = (err) => {
-        if (settled) return;
-        settled = true;
-        out.destroy();
-        try { fs.unlinkSync(tmpPath); } catch (e) { /* 忽略 */ }
-        reject(err);
-      };
-      res.on('error', fail);
-      res.on('aborted', () => fail(new Error(`下载中断: ${url}`)));
-      out.on('error', fail);
-      out.on('finish', () => {
-        if (settled) return;
-        settled = true;
-        out.close(() => {
-          try {
-            fs.renameSync(tmpPath, destPath);
-            resolve();
-          } catch (e) {
-            reject(e);
-          }
-        });
-      });
-      res.pipe(out);
-    });
-    req.setTimeout(120000, () => req.destroy(new Error(`下载超时: ${url}`)));
-    req.on('error', reject);
-  });
+function valid(file, artifact) {
+  return fileOk(file, artifact.minBytes) && magicOk(file, artifact.magic) &&
+    (!artifact.sha256 || createHash('sha256').update(fs.readFileSync(file)).digest('hex') === artifact.sha256);
 }
 
-async function fetchArtifact(artifact, force) {
-  const destPath = path.join(EMBEDDED_DIR, artifact.file);
-  if (!force && fileOk(destPath, artifact.minBytes) && magicOk(destPath, artifact.magic)) {
-    console.log(`[跳过] ${artifact.file} 已存在`);
+async function fetchArtifact(artifact, force, run = spawnSync, wait = delay, dir = EMBEDDED_DIR) {
+  const dest = path.join(dir, artifact.file);
+  const part = dest + '.part';
+  if (!force && valid(dest, artifact)) {
+    console.log('[跳过] ' + artifact.file + ' 已存在');
     return;
   }
-  console.log(`[下载] ${artifact.label}`);
-  console.log(`       ${artifact.url}`);
-  await download(artifact.url, destPath, 10);
-  if (!fileOk(destPath, artifact.minBytes) || !magicOk(destPath, artifact.magic)) {
-    try { fs.unlinkSync(destPath); } catch (e) { /* 忽略 */ }
-    throw new Error(`${artifact.file} 下载后校验失败（大小或文件头不对），已删除，请重试或手动从官方源下载放入 embedded/`);
+  const urls = [artifact.direct, artifact.url].filter(Boolean);
+  if (force) fs.rmSync(part, {force: true});
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const url = urls[attempt % urls.length];
+    console.log('[下载 ' + (attempt + 1) + '/5] ' + artifact.label + ' ' + new URL(url).hostname);
+    // 仅对固定了哈希的文件续传，防止拼接不同版本。
+    const resume = artifact.sha256 && fileOk(part);
+    const result = run(process.platform === 'win32' ? 'curl.exe' : 'curl', [
+      '-q', '-fL', '--proto', '=https', '--progress-bar', '--connect-timeout', '25',
+      '--speed-limit', '1024', '--speed-time', '60',
+      ...(resume ? ['-C', '-'] : []), '-o', part, url
+    ], {stdio: 'inherit'});
+    if (result.error) throw result.error;
+    if (result.status === 0 && valid(part, artifact)) {
+      fs.renameSync(part, dest);
+      console.log('[完成] ' + artifact.file);
+      return;
+    }
+    const reason = result.status === 0 ? '文件校验失败' : 'curl ' + result.status;
+    if (!artifact.sha256 || [0, 33, 36].includes(result.status)) fs.rmSync(part, {force: true});
+    if (attempt === 4) throw new Error(artifact.file + ' 下载失败，' + reason + '。可重新运行 npm run fetch-embedded');
+    console.warn(reason + '，稍后自动重试');
+    await wait(2000 * (attempt + 1));
   }
-  const mb = (fs.statSync(destPath).size / 1024 / 1024).toFixed(1);
-  console.log(`[完成] ${artifact.file}（${mb} MB）`);
 }
 
 function find7z() {
@@ -260,7 +234,7 @@ function collectProblems() {
   const problems = [];
   for (const artifact of ARTIFACTS) {
     const destPath = path.join(EMBEDDED_DIR, artifact.file);
-    const ok = fileOk(destPath, artifact.minBytes) && magicOk(destPath, artifact.magic);
+    const ok = valid(destPath, artifact);
     if (ok) {
       console.log(`[OK] embedded/${artifact.file}`);
     } else {
@@ -310,7 +284,8 @@ async function main() {
   console.log(opts.check ? '[通过] 离线依赖完整，可以构建。' : '[通过] 离线依赖已备齐，可以构建。');
 }
 
-main().catch((err) => {
+module.exports = {fetchArtifact};
+if (require.main === module) main().catch((err) => {
   console.error(`[失败] ${err.message}`);
   process.exit(1);
 });
