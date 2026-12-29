@@ -2,12 +2,11 @@ name: Release Windows installer
 
 # 打 v* tag 或手动触发时，在 Windows 上构建 NSIS 安装包并发布到 GitHub Release。
 # 用户到 Releases 页下载 DocTrans-Setup-<version>.exe 双击安装即可。
-# 注意：Release 包不含 electron-app/embedded 离线依赖安装包（不在仓库里），
-# 安装时对应依赖会被跳过并记录到 install-deps.log；deploy-package 的
-# Python 离线包在仓库里，会随安装包分发。models 经 Git LFS 拉取真实模型。
+# 运行库与 Python 依赖仅在构建机准备，用户安装时不联网。
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -26,9 +25,15 @@ concurrency:
 
 jobs:
   build-and-release:
+    # 仅本次指定的 main 合并可直接发布。其他版本仍走标签或手动触发。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.ref == 'refs/heads/main' && github.event.before == '82b85e37f766b23c0835f3f125b7720490c092a7' &&
+       startsWith(github.event.head_commit.message, 'release: DocTrans v1.3.0'))
     name: Build Setup.exe and publish release
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: windows-2022
+    timeout-minutes: 120
     permissions:
       contents: write
     steps:
@@ -87,10 +92,34 @@ jobs:
         shell: pwsh
         run: npm ci
 
+      - name: Set up build-only Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+          architecture: x64
+
+      - name: Prepare offline resources
+        working-directory: electron-app
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'Cannot prepare NSIS' }
+          }
+          node --test ../tests/installer.test.cjs
+          if ($LASTEXITCODE) { throw 'Installer tests failed' }
+          npm run fetch-embedded
+
       - name: Build NSIS installer
         working-directory: electron-app
         shell: pwsh
         run: npm run build:win
+
+      - name: Verify offline installation and removal
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: pwsh
+        run: ./electron-app/scripts/test-setup.ps1 -Setup (Resolve-Path 'electron-app/dist/${{ steps.version.outputs.setup }}')
 
       - name: Verify installer and generate SHA256SUMS
         id: sums
@@ -130,8 +159,8 @@ jobs:
 
           下载 ``${{ steps.version.outputs.setup }}`` 双击安装（NSIS 向导，可选安装目录，自动创建快捷方式并登记到「已安装的应用」）。可用 ``SHA256SUMS.txt`` 校验下载完整性。
 
-          - 本包不含 embedded 离线依赖安装包，安装时缺失的系统依赖（Java/Python/Ghostscript/Poppler/LibreOffice/VC++）会被跳过，详情见安装目录 ``install-deps.log``；已装对应软件的机器不受影响。
-          - 卸载：Windows 设置 → 应用 → 已安装的应用 → 格式转换工具，或运行安装目录 ``Uninstall.exe``。
+          - 完整离线安装，推荐 D 盘，需选择非 C 盘专用目录。自带 Java、Python、OCR、Poppler、Ghostscript、LibreOffice 和应用本地 VC++ DLL。
+          - 卸载前先退出档通。在 Windows 已安装应用中搜索 DocTrans，或运行安装目录的 Uninstall.exe。默认保留 data 目录。
           "@
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {

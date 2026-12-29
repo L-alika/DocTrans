@@ -205,13 +205,12 @@
 
 ### 5.3 Windows 安装包（自包含）
 
-> **改名与便携化（未发布）**：产品已改名为「档通 DocTrans」。安装包自带全部运行依赖，装到哪个目录就只用那个目录，不往 C 盘写文件，不修改 JAVA_HOME/PATH 等系统配置，不影响电脑上其他 Java/Python 程序。
+Windows x64 完整版采用单个离线安装程序。以下说明适用于新构建，不适用于旧版安装包。
 
-- **下载**：到本仓库的 [Releases](https://github.com/L-alika/DocTrans/releases) 页下载 `DocTrans-Setup-<version>.exe`，并用同页的 `SHA256SUMS.txt` 校验（PowerShell：`Get-FileHash .\DocTrans-Setup-<version>.exe -Algorithm SHA256`）。
-- **安装**：双击安装向导，可选择安装目录（如 `D:\DocTrans`），无需管理员权限。依赖（JDK、Python、Poppler、Ghostscript 及 OCR 等 Python 包）解压到安装目录 `runtime\`，数据在 `data\`，LibreOffice 为可选组件（不装则 Office 转 PDF 不可用）；唯一系统级动作是缺失时静默安装 VC++ 运行库（会弹一次 UAC）。旧版（PDF-APP）数据首次安装时自动迁移到 `data\`，旧目录不删；确认无误后请手动卸载旧版。
-- **卸载**：「Windows 设置 → 应用 → 已安装的应用」搜 `DocTrans` 或「档通」，或运行安装目录下的 `Uninstall.exe`。卸载不弹窗口，询问是否保留 `data\` 数据（静默卸载默认保留）。
-- **发布新版**（维护者）：同步 `electron-app/package.json` 的 `version` 后推送同名 tag，或在 GitHub Actions 手动运行 Release 工作流；tag 与版本不一致时工作流会失败。注意 CI 构建同样需要先 `fetch-embedded` 补齐离线依赖。
-- **本地构建安装包**（维护者）：构建机需装 7-Zip（解压 Ghostscript 用）；先在仓库根目录构建后端 jar，再抓取离线依赖（约 700MB 含 LibreOffice，可加 `--no-libreoffice`），最后打包。缺任何必需离线包时构建直接失败，不会打出残包：
+- 从 [Releases](https://github.com/L-alika/DocTrans/releases) 获取 `DocTrans-Setup-<version>.exe`，可用同页 SHA256SUMS.txt 核对。
+- 双击后选择非 C 盘的可写专用目录。有固定 D 盘时推荐 `D:\DocTrans`。只有 C 盘时需先提供其他可写磁盘。安装包不修改系统或用户环境变量，不运行系统级 VC++、Java、Python 或 Office 安装程序。Windows 仍可能在系统盘创建临时文件、快捷方式及当前用户卸载记录。
+- 退出程序后，从 Windows 设置中卸载档通 DocTrans 或运行 `Uninstall.exe`。卸载按打包清单删除文件，保留 `data` 和其他用户文件。更换盘符前先卸载、备份，再将保留的数据迁移到新目录。旧版安装请先备份全部数据，使用旧版卸载程序时注意其数据清理选项。
+- 构建机需要 Windows x64、JDK 11、Maven、Git LFS、Node.js、PowerShell 7、Python 3.10 x64、7-Zip、NSIS 3 和 Visual Studio C++ x64 可分发文件（可通过构建机的 DOCTRANS_CRT_DIR 指定 CRT 目录）。发布前检查各组件再分发授权。运行以下命令准备完整包。
 
   ```powershell
   & D:\Maven\apache-maven-3.9.16\bin\mvn.cmd -DskipTests package
@@ -228,8 +227,9 @@
 ```
 DocTrans\
 ├─ DocTrans.exe        主程序
+├─ Uninstall.exe       卸载程序
 ├─ runtime\            自带依赖（jdk/python/poppler/ghostscript/libreoffice）
-├─ data\               数据/上传/输出/日志/配置（卸载时询问是否保留）
+├─ data\               数据/上传/输出/日志/配置（卸载保留）
 └─ resources\          后端 jar、模型、脚本
 ```
 

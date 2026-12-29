@@ -1,27 +1,4 @@
-#!/usr/bin/env node
-/*
- * 档通 DocTrans 离线依赖下载 / 完整性检查
- *
- * 用法（在 electron-app 目录）：
- *   node scripts/fetch-embedded.js                 下载缺失依赖到 embedded/（已存在跳过）
- *   node scripts/fetch-embedded.js --check         只检查，不下载；缺必需包时非零退出
- *   node scripts/fetch-embedded.js --no-libreoffice 跳过可选的 LibreOffice 组件
- *   node scripts/fetch-embedded.js --force         强制重新下载（覆盖已有文件）
- *
- * 设计说明：
- * - 全部依赖从官方源下载，文件名与 installer.nsh 中引用的完全一致。
- * - Ghostscript 官方 Windows 安装器自 10.01 起禁用静默安装（/S 仍弹窗口），
- *   且官方不提供便携 zip。因此本脚本在“构建机”上下载官方安装器后，
- *   用构建机已装的 7-Zip 把它解压成便携目录树 embedded/ghostscript-portable/，
- *   安装器在用户机上只做目录拷贝，不运行 Ghostscript 安装器、不写注册表。
- *   构建机没有 7-Zip 时本脚本失败并给出手动解压说明，绝不产出残包。
- * - LibreOffice 为可选组件：缺失时 --check 只警告不失败；
- *   安装时用户也可选择不装（Office 转 PDF 功能将不可用）。
- * - Python whl 不在此下载：沿用仓库 deploy-package/ 中已跟踪的离线 whl，
- *   --check 会校验其存在与关键包齐全，缺失直接失败并列明。
- */
-'use strict';
-
+// 仅在构建机下载。--check 不联网，完整离线版必须包含 Office 支持。
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -32,7 +9,7 @@ const EMBEDDED_DIR = path.join(APP_DIR, 'embedded');
 const DEPLOY_DIR = path.join(APP_DIR, 'deploy-package');
 const JAR_PATH = path.join(APP_DIR, '..', 'doctrans-admin', 'target', 'doctrans-admin.jar');
 
-// 与 installer.nsh 引用的文件名保持一致，改名必须两边同步。
+// 与 stage-runtime.ps1 引用的文件名保持一致，改名必须两边同步。
 const ARTIFACTS = [
   {
     file: '01_jdk-11.0.30.7-hotspot.zip',
@@ -40,7 +17,6 @@ const ARTIFACTS = [
     url: 'https://api.adoptium.net/v3/binary/version/jdk-11.0.30%2B7/windows/x64/jdk/hotspot/normal/eclipse',
     magic: 'zip',
     minBytes: 50 * 1024 * 1024,
-    required: true,
   },
   {
     file: '02_python-3.10.9-embed-amd64.zip',
@@ -48,7 +24,6 @@ const ARTIFACTS = [
     url: 'https://www.python.org/ftp/python/3.10.9/python-3.10.9-embed-amd64.zip',
     magic: 'zip',
     minBytes: 5 * 1024 * 1024,
-    required: true,
   },
   {
     file: '04_Release-25.12.0-0.zip',
@@ -56,32 +31,14 @@ const ARTIFACTS = [
     url: 'https://github.com/oschwartz10612/poppler-windows/releases/download/v25.12.0-0/Release-25.12.0-0.zip',
     magic: 'zip',
     minBytes: 10 * 1024 * 1024,
-    required: true,
   },
   {
     file: '05_LibreOffice_26.2.1_Win_x86-64.msi',
-    label: 'LibreOffice 26.2.1 MSI（Document Foundation 官方，可选组件）',
+    label: 'LibreOffice 26.2.1 MSI（Document Foundation 官方）',
     // 26.2.1 已不是当前 stable 版，固定走官方 old 归档路径；升级版本时改此处与文件名。
-    url: 'https://download.documentfoundation.org/libreoffice/old/26.2.1/win/x86_64/LibreOffice_26.2.1_Win_x86-64.msi',
+    url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.1/win/x86_64/LibreOffice_26.2.1_Win_x86-64.msi',
     magic: 'msi',
     minBytes: 100 * 1024 * 1024,
-    required: false,
-  },
-  {
-    file: '06_VC_redist.x64.exe',
-    label: 'Visual C++ 2015-2022 x64 运行库（Microsoft 官方 aka.ms）',
-    url: 'https://aka.ms/vs/17/release/vc_redist.x64.exe',
-    magic: 'exe',
-    minBytes: 5 * 1024 * 1024,
-    required: true,
-  },
-  {
-    file: '07_get-pip.py',
-    label: 'get-pip.py（PyPA 官方，Python 3.10 通道；需配合 bootstrap/ 下 pip/setuptools/wheel 离线 wheel）',
-    url: 'https://bootstrap.pypa.io/pip/3.10/get-pip.py',
-    magic: 'text',
-    minBytes: 100 * 1024,
-    required: true,
   },
 ];
 
@@ -103,20 +60,19 @@ const REQUIRED_WHEEL_PREFIXES = [
   'numpy-',
   'onnxruntime-',
   'opencv_python-',
-  'pillow-',
+  'pillow-', 'shapely-', 'pyclipper-', 'pyyaml-', 'tqdm-',
 ];
 
 function parseArgs(argv) {
-  const opts = { check: false, force: false, libreoffice: true };
+  const opts = { check: false, force: false };
   for (const arg of argv) {
     if (arg === '--check') opts.check = true;
     else if (arg === '--force') opts.force = true;
-    else if (arg === '--no-libreoffice') opts.libreoffice = false;
     else if (arg === '--help' || arg === '-h') {
-      console.log('用法: node scripts/fetch-embedded.js [--check] [--force] [--no-libreoffice]');
+      console.log('用法: node scripts/fetch-embedded.js [--check] [--force]');
       process.exit(0);
     } else {
-      console.error(`[错误] 未知参数: ${arg}（可用: --check --force --no-libreoffice）`);
+      console.error(`[错误] 未知参数: ${arg}（可用: --check --force）`);
       process.exit(2);
     }
   }
@@ -147,7 +103,6 @@ function magicOk(filePath, magic) {
   if (magic === 'msi') {
     return head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0;
   }
-  if (magic === 'text') return head.toString('utf8').startsWith('#!');
   return true;
 }
 
@@ -240,7 +195,7 @@ async function fetchGhostscriptPortable(force) {
   }
   const installerPath = path.join(EMBEDDED_DIR, GS_INSTALLER.file);
   if (force || !fileOk(installerPath, GS_INSTALLER.minBytes) || !magicOk(installerPath, 'exe')) {
-    await fetchArtifact({ ...GS_INSTALLER, required: true }, force);
+    await fetchArtifact(GS_INSTALLER, force);
   }
   const sevenZip = find7z();
   if (!sevenZip) {
@@ -276,44 +231,6 @@ async function fetchGhostscriptPortable(force) {
   console.log('[完成] ghostscript-portable/ 便携目录树就绪');
 }
 
-// get-pip.py --no-index 仍需解析 pip/setuptools/wheel 分发包，必须随包带离线 wheel。
-const BOOTSTRAP_PACKAGES = ['pip', 'setuptools', 'wheel'];
-const BOOTSTRAP_DIR = path.join(EMBEDDED_DIR, 'bootstrap');
-
-function fetchJson(url) {
-  return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'DocTrans-fetch-embedded' } }, (res) => {
-      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode}: ${url}`)); return; }
-      let data = '';
-      res.on('data', (c) => { data += c; });
-      res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
-    }).on('error', reject);
-  });
-}
-
-async function fetchBootstrapWheels(force) {
-  fs.mkdirSync(BOOTSTRAP_DIR, { recursive: true });
-  for (const pkg of BOOTSTRAP_PACKAGES) {
-    const existing = fs.readdirSync(BOOTSTRAP_DIR).filter((n) => n.toLowerCase().startsWith(pkg + '-'));
-    if (!force && existing.length > 0) { console.log(`[跳过] bootstrap/${existing[0]} 已存在`); continue; }
-    const meta = await fetchJson(`https://pypi.org/pypi/${pkg}/json`);
-    const file = (meta.urls || []).find((u) => u.filename.endsWith('-py3-none-any.whl'));
-    if (!file) throw new Error(`PyPI 上未找到 ${pkg} 的 py3-none-any wheel`);
-    console.log(`[下载] bootstrap/${file.filename}`);
-    await download(file.url, path.join(BOOTSTRAP_DIR, file.filename), 10);
-  }
-}
-
-function checkBootstrap(problems) {
-  let names = [];
-  try { names = fs.readdirSync(BOOTSTRAP_DIR).map((n) => n.toLowerCase()); } catch (e) { /* 目录不存在 */ }
-  for (const pkg of BOOTSTRAP_PACKAGES) {
-    if (!names.some((n) => n.startsWith(pkg + '-') && n.endsWith('.whl'))) {
-      problems.push(`缺少 pip 引导离线 wheel: embedded/bootstrap/${pkg}-*.whl（get-pip --no-index 需要）`);
-    }
-  }
-}
-
 function checkWheels(problems) {
   let wheels = [];
   try {
@@ -326,6 +243,9 @@ function checkWheels(problems) {
     problems.push('deploy-package/ 中没有任何 .whl，Python 依赖无法离线安装');
     return;
   }
+  for (const name of wheels) {
+    if (!magicOk(path.join(DEPLOY_DIR, name), 'zip')) problems.push('无效 wheel 或 Git LFS 指针: ' + name);
+  }
   const lower = wheels.map((name) => name.toLowerCase());
   for (const prefix of REQUIRED_WHEEL_PREFIXES) {
     if (!lower.some((name) => name.startsWith(prefix))) {
@@ -335,23 +255,16 @@ function checkWheels(problems) {
   console.log(`[检查] deploy-package/ 共 ${wheels.length} 个 whl`);
 }
 
-// 返回 { problems, warnings }；problems 非空即构建必须失败（防残包）。
-function collectProblems(opts) {
+// 返回 { problems }；problems 非空即构建必须失败（防残包）。
+function collectProblems() {
   const problems = [];
-  const warnings = [];
   for (const artifact of ARTIFACTS) {
-    if (!opts.libreoffice && !artifact.required) continue;
     const destPath = path.join(EMBEDDED_DIR, artifact.file);
     const ok = fileOk(destPath, artifact.minBytes) && magicOk(destPath, artifact.magic);
     if (ok) {
       console.log(`[OK] embedded/${artifact.file}`);
-    } else if (artifact.required) {
-      problems.push(`缺少必需离线包: embedded/${artifact.file}（${artifact.label}）`);
     } else {
-      warnings.push(
-        `可选组件缺失: embedded/${artifact.file}（${artifact.label}）；` +
-        '安装包将不含 LibreOffice，Office 转 PDF 不可用。运行 npm run fetch-embedded 可补齐。'
-      );
+      problems.push(`缺少必需离线包: embedded/${artifact.file}（${artifact.label}）`);
     }
   }
   if (fileOk(GS_MARKER, 1024)) {
@@ -360,13 +273,20 @@ function collectProblems(opts) {
     problems.push('缺少必需离线包: embedded/ghostscript-portable/bin/gswin64c.exe（Ghostscript 便携目录树）');
   }
   checkWheels(problems);
-  checkBootstrap(problems);
+  const models = path.join(APP_DIR, '..', 'models', 'rapidocr');
+  for (const name of ['ch_PP-OCRv6_medium_det_infer.onnx', 'ch_PP-OCRv6_medium_rec_infer.onnx',
+    'ch_ppocr_mobile_v2.0_cls_infer.onnx', 'ppocr_keys_v6.txt']) {
+    if (!fileOk(path.join(models, name), 1024)) problems.push('OCR 模型或字典缺失: ' + name);
+  }
+  for (const name of ['Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'MaterialSymbolsOutlined.ttf']) {
+    if (!fileOk(path.join(APP_DIR, 'src', 'assets', 'fonts', name), 1024)) problems.push('字体缺失: ' + name);
+  }
   if (fileOk(JAR_PATH, 1024)) {
     console.log('[OK] doctrans-admin/target/doctrans-admin.jar');
   } else {
     problems.push('缺少后端 JAR: doctrans-admin/target/doctrans-admin.jar（请先在仓库根目录执行 mvn package）');
   }
-  return { problems, warnings };
+  return { problems };
 }
 
 async function main() {
@@ -375,22 +295,16 @@ async function main() {
 
   if (!opts.check) {
     for (const artifact of ARTIFACTS) {
-      if (!opts.libreoffice && !artifact.required) {
-        console.log(`[跳过] ${artifact.file}（--no-libreoffice）`);
-        continue;
-      }
       await fetchArtifact(artifact, opts.force);
     }
     await fetchGhostscriptPortable(opts.force);
-    await fetchBootstrapWheels(opts.force);
   }
 
-  const { problems, warnings } = collectProblems(opts);
-  for (const warning of warnings) console.warn(`[警告] ${warning}`);
+  const { problems } = collectProblems();
   if (problems.length > 0) {
     console.error('\n[失败] 离线依赖不完整，拒绝继续构建（避免打出残包）：');
     for (const problem of problems) console.error(`  - ${problem}`);
-    console.error('补齐方法: 在 electron-app 目录运行 npm run fetch-embedded（需联网，仅构建机需要）');
+    console.error('构建机请先执行 git lfs pull、构建后端，再在 electron-app 运行 npm run fetch-embedded。');
     process.exit(1);
   }
   console.log(opts.check ? '[通过] 离线依赖完整，可以构建。' : '[通过] 离线依赖已备齐，可以构建。');
