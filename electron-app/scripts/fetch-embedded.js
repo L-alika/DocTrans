@@ -37,9 +37,15 @@ const ARTIFACTS = [
   },
   {
     file: '05_LibreOffice_26.2.1_Win_x86-64.msi',
-    label: 'LibreOffice 26.2.1 MSI（Document Foundation 官方）',
-    // 26.2.1 已不是当前 stable 版，固定走官方 old 归档路径；升级版本时改此处与文件名。
-    url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.1.2/win/x86_64/LibreOffice_26.2.1.2_Win_x86-64.msi',
+    // 保持缓存槽文件名兼容旧版 stage-runtime.ps1，实际版本由 SHA-256 判定。
+    label: 'LibreOffice 26.2.7 MSI',
+    url: 'https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi',
+    mirrors: [
+      'https://mirrors.ustc.edu.cn/tdf/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi',
+      'https://ftp.fau.de/tdf/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi',
+    ],
+    sha256: '480fecf759fc6393bd614fbf43753eb95a8198fc1a065d41b727e3b664cd1e59',
+    legacySha256: '045e03473c5cc2f07bce9fe7709394d84236e744fe08c58407dd18d8eb002e10',
     magic: 'msi',
     minBytes: 100 * 1024 * 1024,
   },
@@ -109,19 +115,30 @@ function magicOk(filePath, magic) {
   return true;
 }
 
-function valid(file, artifact) {
-  return fileOk(file, artifact.minBytes) && magicOk(file, artifact.magic) &&
-    (!artifact.sha256 || createHash('sha256').update(fs.readFileSync(file)).digest('hex') === artifact.sha256);
+function valid(file, artifact, cached = true) {
+  if (!fileOk(file, artifact.minBytes) || !magicOk(file, artifact.magic)) return false;
+  if (!artifact.sha256) return true;
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, 'r');
+  try {
+    let n;
+    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  const digest = hash.digest('hex');
+  return digest === artifact.sha256 || (cached && digest === artifact.legacySha256);
 }
 
 async function fetchArtifact(artifact, force, run = spawnSync, wait = delay, dir = EMBEDDED_DIR) {
   const dest = path.join(dir, artifact.file);
-  const part = dest + '.part';
+  const part = dest + (artifact.legacySha256 ? '.' + artifact.sha256.slice(0, 12) : '') + '.part';
   if (!force && valid(dest, artifact)) {
     console.log('[跳过] ' + artifact.file + ' 已存在');
     return;
   }
-  const urls = [artifact.direct, artifact.url].filter(Boolean);
+  const urls = [artifact.direct, artifact.url, ...(artifact.mirrors || [])].filter(Boolean);
   if (force) fs.rmSync(part, {force: true});
   for (let attempt = 0; attempt < 5; attempt++) {
     const url = urls[attempt % urls.length];
@@ -134,7 +151,7 @@ async function fetchArtifact(artifact, force, run = spawnSync, wait = delay, dir
       ...(resume ? ['-C', '-'] : []), '-o', part, url
     ], {stdio: 'inherit'});
     if (result.error) throw result.error;
-    if (result.status === 0 && valid(part, artifact)) {
+    if (result.status === 0 && valid(part, artifact, false)) {
       fs.renameSync(part, dest);
       console.log('[完成] ' + artifact.file);
       return;
