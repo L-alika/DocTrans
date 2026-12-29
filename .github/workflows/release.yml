@@ -6,6 +6,7 @@ name: Release Windows installer
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -24,6 +25,12 @@ concurrency:
 
 jobs:
   build-and-release:
+    # 仅本次指定的 main 合并可直接发布。其他版本仍走标签或手动触发。
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.ref == 'refs/heads/main' && github.event.before == '82b85e37f766b23c0835f3f125b7720490c092a7' &&
+       startsWith(github.event.head_commit.message, 'release: DocTrans v1.3.0'))
     name: Build Setup.exe and publish release
     runs-on: windows-2022
     timeout-minutes: 120
