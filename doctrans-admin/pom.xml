@@ -3,8 +3,8 @@
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <parent>
-        <artifactId>pdfutil</artifactId>
-        <groupId>com.pdfutil</groupId>
+        <artifactId>doctrans</artifactId>
+        <groupId>com.doctrans</groupId>
         <version>4.8.2</version>
     </parent>
     <modelVersion>4.0.0</modelVersion>
@@ -45,13 +45,13 @@
 
         <!-- 核心模块 -->
         <dependency>
-            <groupId>com.pdfutil</groupId>
+            <groupId>com.doctrans</groupId>
             <artifactId>doctrans-framework</artifactId>
         </dependency>
 
         <!-- PDF转换模块 -->
         <dependency>
-            <groupId>com.pdfutil</groupId>
+            <groupId>com.doctrans</groupId>
             <artifactId>doctrans-pdf</artifactId>
         </dependency>
 

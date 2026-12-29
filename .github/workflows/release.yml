@@ -1,7 +1,7 @@
 name: Release Windows installer
 
 # 打 v* tag 或手动触发时，在 Windows 上构建 NSIS 安装包并发布到 GitHub Release。
-# 用户到 Releases 页下载 PDFUtil-Setup-<version>.exe 双击安装即可。
+# 用户到 Releases 页下载 DocTrans-Setup-<version>.exe 双击安装即可。
 # 注意：Release 包不含 electron-app/embedded 离线依赖安装包（不在仓库里），
 # 安装时对应依赖会被跳过并记录到 install-deps.log；deploy-package 的
 # Python 离线包在仓库里，会随安装包分发。models 经 Git LFS 拉取真实模型。
@@ -55,7 +55,7 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
-          "setup=PDFUtil-Setup-$version.exe" >> $env:GITHUB_OUTPUT
+          "setup=DocTrans-Setup-$version.exe" >> $env:GITHUB_OUTPUT
           Write-Host "发布 $tag（version $version）"
 
       - name: Set up JDK 11
@@ -110,7 +110,7 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PDFUtil-Setup-${{ steps.version.outputs.version }}
+          name: DocTrans-Setup-${{ steps.version.outputs.version }}
           path: |
             electron-app/dist/${{ steps.version.outputs.setup }}
             electron-app/dist/SHA256SUMS.txt
@@ -138,7 +138,7 @@ jobs:
             gh release upload $tag $setup $sums --clobber
           } else {
             gh release create $tag $setup $sums `
-              --title "PDFUtil ${{ steps.version.outputs.version }}" `
+              --title "DocTrans ${{ steps.version.outputs.version }}" `
               --notes $notes `
               --target $env:GITHUB_SHA
           }

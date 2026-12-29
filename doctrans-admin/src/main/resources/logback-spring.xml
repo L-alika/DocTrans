@@ -78,8 +78,8 @@
     </root>
 
     <!-- 特定包的日志级别 -->
-    <logger name="com.pdfutil" level="DEBUG"/>
-    <logger name="com.pdfutil.pdf" level="DEBUG"/>
+    <logger name="com.doctrans" level="DEBUG"/>
+    <logger name="com.doctrans.pdf" level="DEBUG"/>
     <logger name="org.springframework" level="INFO"/>
     <logger name="org.apache" level="INFO"/>
 </configuration>

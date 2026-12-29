@@ -1,5 +1,5 @@
 # ====================================================================
-# PDFUtil - 服务器文档存储与全文检索系统 Docker Compose 编排文件
+# DocTrans - 服务器文档存储与全文检索系统 Docker Compose 编排文件
 # 包含：PostgreSQL 15 + MinIO 对象存储 + Elasticsearch 8 (含IK分词) + Redis
 #
 # 安全说明（部署前必读）：

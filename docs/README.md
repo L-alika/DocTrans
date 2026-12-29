@@ -26,4 +26,4 @@
 | [发布清单](release-checklist.md) | 发版前版本同步、授权密钥、实机验证与 tag 步骤 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 版本变更记录（按 PR 归纳） |
 | [../README.md](../README.md) | 软件简介、功能清单、安装/卸载与发布说明 |
-| [../操作手册.md](../操作手册.md) | 使用者操作手册（v1.0 基线；新功能以本索引的说明书为准） |
+| [user-guide.md](user-guide.md) | 使用者操作手册（v1.0 基线；新功能以本索引的说明书为准） |

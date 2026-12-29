@@ -186,7 +186,7 @@ export_images() {
 package_deployment() {
     log_step "打包部署文件..."
 
-    PACKAGE_NAME="pdf-util-offline-$(date +%Y%m%d_%H%M%S).tar.gz"
+    PACKAGE_NAME="doctrans-offline-$(date +%Y%m%d_%H%M%S).tar.gz"
 
     log_info "创建部署包: $PACKAGE_NAME"
 

@@ -12,7 +12,7 @@ REM 配置
 set EXPORT_DIR=%SCRIPT_DIR%exports
 set TIMESTAMP=%date:~0,4%%date:~5,2%%date:~8,2%_%time:~0,2%%time:~3,2%%time:~6,2%
 set TIMESTAMP=%TIMESTAMP: =0%
-set PACKAGE_NAME=pdf-util-system-latest-%TIMESTAMP%.tar.gz
+set PACKAGE_NAME=doctrans-system-latest-%TIMESTAMP%.tar.gz
 
 echo ========================================
 echo PDF 转换系统 - 镜像构建和导出工具

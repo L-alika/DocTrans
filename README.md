@@ -50,7 +50,7 @@
 | [依赖审查](docs/dependency-review.md) | 依赖版本、风险与升级优先级（维护者） |
 | [发布清单](docs/release-checklist.md) | 发版前版本同步、校验与实机验证项（维护者） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
-| [操作手册.md](操作手册.md) | 面向使用者的操作手册（内容为 v1.0 基线，新功能以 docs/ 为准） |
+| [操作手册.md](docs/user-guide.md) | 面向使用者的操作手册（内容为 v1.0 基线，新功能以 docs/ 为准） |
 
 
 ---
@@ -207,7 +207,7 @@
 
 > **改名与便携化（未发布）**：产品已改名为「档通 DocTrans」。安装包自带全部运行依赖，装到哪个目录就只用那个目录，不往 C 盘写文件，不修改 JAVA_HOME/PATH 等系统配置，不影响电脑上其他 Java/Python 程序。
 
-- **下载**：到本仓库的 [Releases](https://github.com/L-alika/PDFUtil-APP/releases) 页下载 `DocTrans-Setup-<version>.exe`，并用同页的 `SHA256SUMS.txt` 校验（PowerShell：`Get-FileHash .\DocTrans-Setup-<version>.exe -Algorithm SHA256`）。
+- **下载**：到本仓库的 [Releases](https://github.com/L-alika/DocTrans/releases) 页下载 `DocTrans-Setup-<version>.exe`，并用同页的 `SHA256SUMS.txt` 校验（PowerShell：`Get-FileHash .\DocTrans-Setup-<version>.exe -Algorithm SHA256`）。
 - **安装**：双击安装向导，可选择安装目录（如 `D:\DocTrans`），无需管理员权限。依赖（JDK、Python、Poppler、Ghostscript 及 OCR 等 Python 包）解压到安装目录 `runtime\`，数据在 `data\`，LibreOffice 为可选组件（不装则 Office 转 PDF 不可用）；唯一系统级动作是缺失时静默安装 VC++ 运行库（会弹一次 UAC）。旧版（PDF-APP）数据首次安装时自动迁移到 `data\`，旧目录不删；确认无误后请手动卸载旧版。
 - **卸载**：「Windows 设置 → 应用 → 已安装的应用」搜 `DocTrans` 或「档通」，或运行安装目录下的 `Uninstall.exe`。卸载不弹窗口，询问是否保留 `data\` 数据（静默卸载默认保留）。
 - **发布新版**（维护者）：同步 `electron-app/package.json` 的 `version` 后推送同名 tag，或在 GitHub Actions 手动运行 Release 工作流；tag 与版本不一致时工作流会失败。注意 CI 构建同样需要先 `fetch-embedded` 补齐离线依赖。
