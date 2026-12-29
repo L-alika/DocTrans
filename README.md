@@ -22,7 +22,7 @@
 | **授权（ECDSA 签名）** | 新版授权码非对称签名、客户端只配公钥验签，旧版码过渡双验 | [授权说明书](docs/license-guide.md) |
 | **自动整理/档案著录** | 按档号规则创建文件夹结构，档案数据著录与关联 | [元数据模板](docs/metadata-templates.md) |
 
-> 当前版本 **v1.2.0**（未打 tag 前以 `electron-app/package.json` 的 `version` 为准）。
+> 当前版本 **v1.3.0**（未打 tag 前以 `electron-app/package.json` 的 `version` 为准）。
 > 变更记录见 [CHANGELOG.md](CHANGELOG.md)，全部说明书索引见 [docs/README.md](docs/README.md)。
 
 ### 1.2 适用场景
@@ -311,5 +311,5 @@
 
 ---
 
-**软件版本**：v1.2.0  
-**文档更新**：2026-12-18
+**软件版本**：v1.3.0  
+**文档更新**：2026-12-29
