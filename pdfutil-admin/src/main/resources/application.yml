@@ -1,5 +1,5 @@
 # ===================================================
-# 格式转换工具 - 桌面应用配置（无数据库版本）
+# 档通 DocTrans - 桌面应用配置（无数据库版本）
 # ===================================================
 
 # 禁用Shiro完整认证（使用简化版）
@@ -7,7 +7,7 @@ shiro:
   enabled: false
 
 pdfutil:
-  name: 格式转换工具
+  name: 档通 DocTrans
   version: 1.3.0
   copyrightYear: 2026
   profile: ${user.home}/.pdfutil/upload

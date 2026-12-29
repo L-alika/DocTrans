@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>设备授权 - 格式转换工具</title>
+    <title>设备授权 - 档通 DocTrans</title>
     <script src="./assets/js/tailwind.min.js"></script>
     <link rel="stylesheet" href="./assets/fonts.css"/>
     <script id="tailwind-config">
@@ -157,7 +157,7 @@
                 const result = await response.json();
                 console.log('响应数据:', result);
 
-                // PDFUtil框架：code 0 表示成功
+                // 后端框架：code 0 表示成功
                 if ((result.code === 0 || result.code === 200) && result.data) {
                     const primaryMac = result.data.primaryMac || '未知';
                     console.log('获取到MAC地址:', primaryMac);
@@ -268,7 +268,7 @@
 
                 const result = await response.json();
 
-                // PDFUtil框架：code 0 表示成功
+                // 后端框架：code 0 表示成功
                 if (result.code === 0 || result.code === 200) {
                     // 显示成功弹窗
                     const modal = document.getElementById('successModal');

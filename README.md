@@ -1,8 +1,8 @@
-# 格式转换工具 - 系统说明
+# 档通 DocTrans - 系统说明
 
 ## 一、软件简介
 
-格式转换工具是一款用于**档案数字化**的桌面软件，可以将扫描的图片（JPG、PNG等）转换为标准的PDF文件，同时支持Word、Excel等Office文档的转换。
+档通 DocTrans（原名「格式转换工具」/ PDFUtil）是一款用于**档案数字化**的桌面软件，可以将扫描的图片（JPG、PNG等）转换为标准的PDF文件，同时支持Word、Excel等Office文档的转换。
 
 ### 1.1 主要功能
 
@@ -203,22 +203,35 @@
 > rapid 引擎不受影响。
 3. **Ghostscript**（PDF处理依赖）
 
-### 5.3 Windows 安装与卸载
+### 5.3 Windows 安装包（自包含）
 
-- **下载**：到本仓库的 [Releases](https://github.com/L-alika/PDFUtil-APP/releases) 页下载 `PDFUtil-Setup-<version>.exe`，并用同页的 `SHA256SUMS.txt` 校验下载完整性（PowerShell：`Get-FileHash .\PDFUtil-Setup-<version>.exe -Algorithm SHA256`，与文件中的哈希比对）。注意 Release 包不含 `embedded` 离线依赖安装包，安装时缺失的系统依赖会被跳过（见下），已装对应软件的机器不受影响。
-- **安装**：双击 `PDFUtil-Setup-<version>.exe`（NSIS 安装向导），可选择安装目录，自动创建桌面/开始菜单快捷方式并登记到「已安装的应用」。安装过程会逐项检测并离线静默安装缺失的运行依赖（VC++ 运行库、Java 11、Python 3.10、Ghostscript、Poppler、LibreOffice、RapidOCR 等 Python 包），已装的跳过；不修改系统 PATH。依赖缺失或失败不会中断安装，详情见安装目录下的 `install-deps.log`。
-- **卸载**：从「Windows 设置 → 应用 → 已安装的应用 → 格式转换工具」卸载，或运行安装目录下的 `Uninstall.exe`。卸载会停止应用及其 Java 后端、删除快捷方式，并询问是否保留用户数据（静默卸载默认保留）。Java、Python、Ghostscript、LibreOffice、VC++ 运行库为系统共享软件，不随卸载移除。
-- **发布新版**（维护者）：同步 `electron-app/package.json` 的 `version` 后推送同名 tag（如 `v1.0.0`），或在 GitHub Actions 手动运行 Release 工作流；CI 会在 Windows 上构建安装包并发布到 Releases。tag 与 `package.json` 版本不一致时工作流会失败。
-- **本地构建安装包**（维护者）：先把离线依赖安装包放入 `electron-app/embedded/`（文件名见该目录 `.gitkeep` 说明；缺失时仍可构建，运行时跳过对应依赖），然后：
+> **改名与便携化（未发布）**：产品已改名为「档通 DocTrans」。安装包自带全部运行依赖，装到哪个目录就只用那个目录，不往 C 盘写文件，不修改 JAVA_HOME/PATH 等系统配置，不影响电脑上其他 Java/Python 程序。
 
-  ```bat
+- **下载**：到本仓库的 [Releases](https://github.com/L-alika/PDFUtil-APP/releases) 页下载 `DocTrans-Setup-<version>.exe`，并用同页的 `SHA256SUMS.txt` 校验（PowerShell：`Get-FileHash .\DocTrans-Setup-<version>.exe -Algorithm SHA256`）。
+- **安装**：双击安装向导，可选择安装目录（如 `D:\DocTrans`），无需管理员权限。依赖（JDK、Python、Poppler、Ghostscript 及 OCR 等 Python 包）解压到安装目录 `runtime\`，数据在 `data\`，LibreOffice 为可选组件（不装则 Office 转 PDF 不可用）；唯一系统级动作是缺失时静默安装 VC++ 运行库（会弹一次 UAC）。旧版（PDF-APP）数据首次安装时自动迁移到 `data\`，旧目录不删；确认无误后请手动卸载旧版。
+- **卸载**：「Windows 设置 → 应用 → 已安装的应用」搜 `DocTrans` 或「档通」，或运行安装目录下的 `Uninstall.exe`。卸载不弹窗口，询问是否保留 `data\` 数据（静默卸载默认保留）。
+- **发布新版**（维护者）：同步 `electron-app/package.json` 的 `version` 后推送同名 tag，或在 GitHub Actions 手动运行 Release 工作流；tag 与版本不一致时工作流会失败。注意 CI 构建同样需要先 `fetch-embedded` 补齐离线依赖。
+- **本地构建安装包**（维护者）：构建机需装 7-Zip（解压 Ghostscript 用）；先在仓库根目录构建后端 jar，再抓取离线依赖（约 700MB 含 LibreOffice，可加 `--no-libreoffice`），最后打包。缺任何必需离线包时构建直接失败，不会打出残包：
+
+  ```powershell
+  & D:\Maven\apache-maven-3.9.16\bin\mvn.cmd -DskipTests package
   cd electron-app
+  npm ci
+  npm run fetch-embedded
   npm run build:win
   ```
 
-  产物为 `electron-app/dist/PDFUtil-Setup-<version>.exe`（另含免安装的 `win-unpacked` 目录）。可用 `CHECK_OFFLINE_COMPLETE.bat` 检查离线包完整性。
+  产物为 `electron-app/dist/DocTrans-Setup-<version>.exe`。可用 `CHECK_OFFLINE_COMPLETE.bat` 检查离线包完整性。构建若报 winCodeSign 符号链接权限错误：开启 Windows「开发人员模式」（设置 → 隐私和安全性 → 开发者选项），或用管理员 PowerShell 构建。
 
----
+安装目录结构：
+
+```
+DocTrans\
+├─ DocTrans.exe        主程序
+├─ runtime\            自带依赖（jdk/python/poppler/ghostscript/libreoffice）
+├─ data\               数据/上传/输出/日志/配置（卸载时询问是否保留）
+└─ resources\          后端 jar、模型、脚本
+```
 
 ## 六、常见问题
 

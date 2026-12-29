@@ -106,7 +106,7 @@ router.beforeEach((to, from, next) => {
   NProgress.start()
 
   // 固定页面标题
-  document.title = (to.meta.title ? `${to.meta.title} - ` : '') + 'PDFUtil 文档管理与全文检索系统'
+  document.title = (to.meta.title ? `${to.meta.title} - ` : '') + '档通 DocTrans 文档管理与全文检索系统'
 
   next()
 })

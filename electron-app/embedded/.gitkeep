@@ -1,4 +1,4 @@
-# 本地打包时把离线依赖安装包放进此目录（不提交到仓库）：
-# 01_jdk-11.0.30.7-hotspot.zip / 02_python-3.10.9-amd64.exe / 03_gs10060w64.exe
-# 04_Release-25.12.0-0.zip / 05_LibreOffice_26.2.1_Win_x86-64.msi / 06_VC_redist.x64.exe
-# 目录为空时安装器仍可构建，运行时跳过缺失依赖并记录日志。
+# 离线依赖包放此目录（不提交仓库），用 npm run fetch-embedded 自动下载：
+# JDK zip / Python 嵌入版 zip / Poppler zip / ghostscript-portable/ 目录树
+# LibreOffice MSI（可选）/ VC_redist.x64.exe / get-pip.py
+# 缺必需包时 build:win 直接失败，不打残包。清单以 scripts/fetch-embedded.js 为准。

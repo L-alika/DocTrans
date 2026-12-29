@@ -3,6 +3,25 @@
 格式参考 Keep a Changelog，版本号以 `electron-app/package.json` 的 `version`
 为准（Release tag 必须与之一致）。条目按合并的 PR 归纳，PR 编号可回溯。
 
+## [Unreleased]
+
+### 变更
+
+- **产品改名**：产品名由「格式转换工具」/ PDFUtil 改为「档通 DocTrans」。
+  界面标题、登录/启动/授权页、Web 端品牌、README/操作手册/说明书与
+  `application.yml` 展示名（`pdfutil.name`）同步更新。仅改展示文案：
+  为兼容存量数据与授权，内部标识不变——Maven 模块名（`pdfutil-*`）、
+  Java 包名（`com.pdfutil`）、jar 名、`pdfutil.*` 配置 key 与环境变量、
+  `X-PDFUtil-Token` 请求头、API 路径、localStorage key、用户目录
+  （`.pdfutil/`）及授权码格式均保持原样，旧授权码与已有数据继续可用。
+  GitHub 仓库名/链接暂不变更，历史版本条目中的旧名与旧安装包名保留
+  并注明原名。
+- **Windows 便携化**：发行方式由 NSIS 安装包改为便携版（免安装，
+  下载后直接运行，不再走安装向导）。后端数据与授权仍保存在用户
+  目录（`.pdfutil/`），存量安装版用户改用便携版时数据与授权不丢失。
+  便携包的具体形式、文件名与构建细节以 `electron-app/package.json`
+  及 Release 页为准。
+
 ## [1.3.0] - 未发布（已升版、未打 tag）
 
 > 本版升版后合并的 PR 需补进本条目，打 tag 前请勿再升版号，

@@ -12,7 +12,7 @@
 import { onMounted } from 'vue'
 
 onMounted(() => {
-  console.log('PDFUtil 智能文档与全文检索系统已就绪')
+  console.log('档通 DocTrans 智能文档与全文检索系统已就绪')
 })
 </script>
 

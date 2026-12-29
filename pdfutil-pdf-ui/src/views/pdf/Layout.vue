@@ -16,7 +16,7 @@
               </div>
               <div>
                 <div class="flex items-center gap-1.5">
-                  <span class="font-bold text-[15px] tracking-tight text-ink-primary">PDFUtil</span>
+                  <span class="font-bold text-[15px] tracking-tight text-ink-primary">档通 DocTrans</span>
                   <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-canvas-subtle text-ink-secondary">v2.4</span>
                 </div>
                 <p class="text-[11px] text-ink-muted leading-tight mt-0.5">智能文档与全文检索</p>
