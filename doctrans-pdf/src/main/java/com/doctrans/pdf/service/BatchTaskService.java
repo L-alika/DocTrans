@@ -75,7 +75,7 @@ public class BatchTaskService {
             ".pdf", ".jpg", ".jpeg", ".tif", ".tiff", ".png", ".bmp",
             ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".ofd");
     private static final List<String> SUPPORTED_MODES = Arrays.asList(
-            "double", "single", "split", "double_ofd", "single_ofd");
+            "double", "hd", "single", "split", "double_ofd", "single_ofd");
 
     @Value("${pdfutil.pdf.dataDir:${user.home}/.pdfutil/data}")
     private String dataDir;
@@ -236,6 +236,10 @@ public class BatchTaskService {
         List<File> fileList = new ArrayList<>();
         File excluded = isChildPath(outDir, inputDirectory) ? outDir : null;
         scanDirectoryRecursive(inputDirectory, fileList, excluded);
+        // 与桌面端文件选择器保持一致，避免目录转换处理列表外的文件。
+        if (!mode.endsWith("_ofd")) {
+            fileList.removeIf(file -> "ofd".equalsIgnoreCase(getFileExtension(file.getName())));
+        }
         if (fileList.isEmpty()) {
             throw new IllegalArgumentException("目录中没有支持的文件");
         }
@@ -598,9 +602,9 @@ public class BatchTaskService {
         return cache.computeIfAbsent(item.getPath(), path -> {
             try {
                 return resolveTarget(task, new File(path)).resolvedOutputPath
-                        .toLowerCase(Locale.ROOT);
+                        .toLowerCase(java.util.Locale.ROOT);
             } catch (Exception e) {
-                return "name:" + item.getName().toLowerCase(Locale.ROOT);
+                return "name:" + item.getName().toLowerCase(java.util.Locale.ROOT);
             }
         });
     }

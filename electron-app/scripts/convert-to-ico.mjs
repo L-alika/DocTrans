@@ -15,6 +15,7 @@ async function convertToIco() {
             path.join(assetsDir, 'icon-16.png'),
             path.join(assetsDir, 'icon-32.png'),
             path.join(assetsDir, 'icon-48.png'),
+            path.join(assetsDir, 'icon-64.png'),
             path.join(assetsDir, 'icon-128.png'),
             path.join(assetsDir, 'icon-256.png'),
         ];

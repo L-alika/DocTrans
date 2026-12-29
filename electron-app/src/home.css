@@ -1,0 +1,84 @@
+/* Conversion workspace */
+:root { --ui-sidebar-w: 184px; --ui-header-h: 60px; }
+::selection {background:#ffdadd}
+#topTabBar {padding:16px 12px}
+#topTabBar button {padding:10px 12px !important}
+#topTabBar::before {color:#858187}
+#pdfConvertSection {min-width:0}
+#pdfConvertSection>div {padding:22px 26px;overflow:auto}
+#pdfConvertSection>div>div:last-child {min-height:185px}
+.home-heading,.destination,.import-actions,#modeChoices label {display:flex;align-items:center}
+.home-heading {justify-content:space-between;margin-bottom:16px}
+.home-heading h2 {font-size:23px;font-weight:700;letter-spacing:.02em}
+#modeLabel {background:#fff0ef;color:#ac2031;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:600}
+#dropZone {display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;
+    background:#fff !important;border:1.5px dashed #d6babc !important;border-radius:18px;cursor:pointer}
+#dropZone.drag-over,#dropZone:hover {border-color:#c62938 !important;background:#fff8f7 !important}
+#dropZone .glyph-upload_file {color:#bc2637;font-size:34px;line-height:1.1}
+#dropZone h3 {font-size:18px;font-weight:650;margin:7px 0 4px}
+#supportedFormatsTip,#modeHint {color:#67636a;font-size:12px;line-height:1.65;text-align:center}
+.import-actions {gap:10px;margin-top:16px}
+.import-actions button {display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 18px;border-radius:10px;font-size:14px;font-weight:600;background:white;border:1px solid #e3e1e1}
+.import-actions button span {font-size:18px}
+#selectFilesBtn {color:white;border-color:transparent}
+#selectInputBtn:hover {border-color:#d78589;color:#aa2030}
+#inputPath {margin-top:10px;background:transparent;font-size:12px;color:#59565c;text-align:center;width:95%;text-overflow:ellipsis}
+#inputPath:placeholder-shown {display:none}
+.destination {gap:12px;margin:14px 0 18px;padding:12px 15px;border:1px solid #e7e5e5;border-radius:13px;background:white;font-size:13px}
+.destination label {font-weight:600}
+#outputPath {flex:1;min-width:0;text-overflow:ellipsis;color:#666269}
+.destination button {font-weight:600;color:#b12536;white-space:nowrap}
+.destination button:hover {text-decoration:underline}
+#settingsPanel {width:344px;flex:none;padding:24px 20px 16px}
+#modeSettings {min-width:0;border:0;padding:0;margin:0}
+#modeSettings legend {font-size:17px;color:#242326;font-weight:700;margin-bottom:16px}
+#modeChoices {display:grid;gap:10px}
+#modeChoices label {gap:12px;border-radius:14px;border:1px solid #e4e3e4;padding:15px 12px;cursor:pointer;background:white}
+#modeChoices label:hover {border-color:#e5a4a6}
+#modeChoices label:has(:checked) {border-color:#cc3543;background:#fff7f6;box-shadow:0 1px 5px rgba(156,32,44,.05)}
+#modeChoices label:focus-within {outline:3px solid #ffd3d6;outline-offset:2px}
+#modeChoices input {order:3;flex:none;margin-left:auto}
+#modeChoices .home-glyph {color:#67636a;background:#f6f5f5;padding:8px;width:36px;height:36px;border-radius:10px}
+#modeChoices b,#modeChoices small {display:block}
+#modeChoices b {font-size:15px;color:#262427}
+#modeChoices small {font-size:12px;line-height:1.55;color:#69666c;margin-top:3px}
+#modeHint {text-align:left;margin:14px 3px}
+#advancedSettings {padding-top:15px;border-top:1px solid #ebe9ea}
+#advancedSettings[hidden], #fileInput[hidden] {display:none !important}
+.convert-actions {position:sticky;bottom:-16px;padding:14px 0 16px;background:white;border-top:1px solid #ebe9ea;z-index:2}
+#startConvertBtn {font-size:15px}
+#startConvertBtn:disabled {background:#f0efef !important;color:#787579;box-shadow:none;opacity:1}
+@media(max-width:1120px) {
+    :root {--ui-sidebar-w:68px}
+    #topTabBar::before {display:none}
+    #topTabBar button {justify-content:center !important;font-size:0 !important;gap:0;padding:12px 0 !important}
+    #settingsPanel {width:308px;padding:18px 14px}
+    #pdfConvertSection>div {padding:18px 16px}
+}
+@media(max-height:760px) {
+    .home-heading {margin-bottom:10px}
+    #dropZone {padding:14px}
+    #dropZone .glyph-upload_file {display:none}
+    #modeChoices label {padding:10px}
+    .destination {margin:10px 0}
+    #pdfConvertSection>div {padding-top:14px}
+}
+.text-icons .material-symbols-outlined {display:none !important}
+.text-icons .file-item button[aria-label="移除文件"]::after {content:"移除";font-size:12px}
+@media(max-width:1120px) {
+    .text-icons {--ui-sidebar-w:68px}
+
+}
+
+#modeChoices label:has(:checked) .home-glyph {background:#ffe7e6;color:#ba2434}
+#pdfConvertSection .bg-slate-50 {background:#fafafa}
+#emptyState {padding:36px 12px}
+#pdfConvertSection .text-slate-400 {color:#77757a}
+#pdfConvertSection button:focus-visible, #settingsPanel button:focus-visible {outline:3px solid #e68f96;outline-offset:3px}
+#dropZone.drag-over {outline:3px solid #ffd8d9}
+
+.home-glyph {width:19px;height:19px;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#dropZone .glyph-upload_file {width:32px;height:32px}
+#modeChoices .glyph-bolt {fill:currentColor;stroke-width:1.2}
+#topTabBar button {gap:12px}
+@media(max-width:1120px) {#topTabBar button {gap:0}}

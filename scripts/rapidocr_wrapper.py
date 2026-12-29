@@ -32,6 +32,9 @@ import sys
 import json
 import time
 import glob
+import hashlib
+import math
+from collections import Counter
 from pathlib import Path
 
 # 性能优化：设置ONNX Runtime线程数
@@ -276,10 +279,16 @@ def process_single_image(ocr_engine, img_path):
         for item in result:
             if len(item) >= 3:
                 box, text, score = item[0], item[1], item[2]
+                try:
+                    confidence = float(score)
+                    if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+                        confidence = None
+                except (TypeError, ValueError):
+                    confidence = None
                 page_items.append({
                     "text": text,
-                    "text_region": [[int(p[0]), int(p[1])] for p in box] if box else [],
-                    "confidence": float(score) if isinstance(score, (int, float)) else None  # 无真实分数时如实给 null，不造假
+                    "text_region": [[int(p[0]), int(p[1])] for p in box] if box is not None else [],
+                    "confidence": confidence  # 无真实分数时如实给 null，不造假
                 })
     
     # 确保 elapse 是数字（RapidOCR 可能返回列表）
@@ -309,27 +318,33 @@ def process_images(inputs):
     
     start_time = time.time()
     pages = []
-    total_elapse = 0
-    
-    for idx, img_path in enumerate(inputs):
-        print(f"[PROGRESS] 处理第 {idx + 1}/{total} 页: {Path(img_path).name}", file=sys.stderr, flush=True)
-        
+    # 同一批次中仅对大小相同的候选页按内容去重，不跨任务保存识别结果。
+    paths = [Path(name) for name in inputs]
+    sizes = [path.stat().st_size for path in paths]
+    counts = Counter(sizes)
+    recognized = {}
+    for idx, path in enumerate(paths):
+        print(f"[PROGRESS] 处理第 {idx + 1}/{total} 页: {path.name}", file=sys.stderr, flush=True)
         try:
-            if not Path(img_path).exists():
-                print(f"[WARNING] 文件不存在: {img_path}", file=sys.stderr)
-                pages.append([])
-                continue
-            
-            page_items, elapse = process_single_image(ocr, img_path)
+            key = None
+            if counts[sizes[idx]] > 1:
+                digest = hashlib.sha256()
+                with path.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(262144), b""):
+                        digest.update(chunk)
+                key = (path.suffix.lower(), digest.digest())
+                if key in recognized:
+                    pages.append(recognized[key])
+                    continue
+            page_items, elapse = process_single_image(ocr, str(path))
             pages.append(page_items)
-            total_elapse += elapse
-            
+            if key is not None:
+                recognized[key] = page_items
             print(f"[PROGRESS] 识别 {len(page_items)} 个文本块，耗时 {elapse:.2f}s", file=sys.stderr, flush=True)
-            
-        except Exception as e:
-            print(f"[ERROR] 处理 {img_path} 失败: {e}", file=sys.stderr)
-            pages.append([])
-    
+        except Exception as exc:
+            # 空白页正常返回 []，引擎异常不能伪装成空白页。
+            raise RuntimeError(f"第 {idx + 1} 页 {path.name} 识别失败: {exc}") from exc
+
     total_time = time.time() - start_time
     
     print(f"[PROGRESS] OCR 识别完成，总耗时 {total_time:.1f} 秒", file=sys.stderr, flush=True)

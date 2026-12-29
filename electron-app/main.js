@@ -18,6 +18,7 @@ const LOCAL_TOKEN = crypto.randomBytes(32).toString('hex');
 // 开发模式：保持原有行为，依赖回退到系统查找，配置/日志在 electron-app 目录。
 const APP_DISPLAY_NAME = '档通 DocTrans';
 const isDev = !app.isPackaged;
+const windowIcon = path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const installDir = isDev ? __dirname : path.dirname(process.execPath);
 const runtimeDir = path.join(installDir, 'runtime');
 const dataRoot = path.join(installDir, 'data');
@@ -366,13 +367,13 @@ function createLicenseWindow() {
     log('创建授权窗口...');
 
     licenseWindow = new BrowserWindow({
+        icon: windowIcon,
         width: 600,
         height: 700,
         resizable: false,
         maximizable: false,
         minimizable: true,
         title: `设备授权 - ${APP_DISPLAY_NAME}`,
-        icon: path.join(__dirname, 'assets', 'icon.ico'),
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
@@ -738,6 +739,7 @@ function createLoginWindow() {
     log('创建登录窗口...');
 
     loginWindow = new BrowserWindow({
+        icon: windowIcon,
         width: 520,
         height: 750,
         minWidth: 480,
@@ -814,6 +816,7 @@ async function handleLogin(event, credentials) {
             }
 
             const loadingWindow = new BrowserWindow({
+                icon: windowIcon,
                 width: 500,
                 height: 350,
                 frame: false,
@@ -863,6 +866,7 @@ function createWindow() {
     log('创建主窗口...');
 
     mainWindow = new BrowserWindow({
+        icon: windowIcon,
         width: 1400,
         height: 900,
         minWidth: 1100,
@@ -1282,10 +1286,29 @@ ipcMain.handle('read-file', async (event, filePath) => {
     return await readFile(filePath);
 });
 
-ipcMain.handle('get-default-output-path', () => {
-    return isDev
-        ? path.join(app.getPath('documents'), 'PDF输出')
-        : path.join(dataRoot, 'output');
+function defaultOutputDir() {
+    return isDev ? path.join(app.getPath('documents'), 'DocTrans') : path.join(dataRoot, 'output');
+}
+
+ipcMain.handle('get-default-output-path', async () => {
+    const fallback = defaultOutputDir();
+    const previous = loadUserData()?.lastOutputPath;
+    for (const dir of [previous, fallback]) {
+        if (!dir || !path.isAbsolute(dir)) continue;
+        try {
+            if (dir === fallback) await fs.promises.mkdir(dir, {recursive: true});
+            if (!(await fs.promises.stat(dir)).isDirectory()) continue;
+            await fs.promises.access(dir, fs.constants.W_OK);
+            return dir;
+        } catch { /* 上次使用的磁盘可能已断开 */ }
+    }
+    return null;
+});
+
+ipcMain.handle('open-output-dir', async (_, dir) => {
+    if (!dir || (dir !== defaultOutputDir() && dir !== loadUserData()?.lastOutputPath)) return false;
+    if (!(await fs.promises.stat(dir)).isDirectory()) return false;
+    return (await shell.openPath(dir)) === '';
 });
 
 ipcMain.handle('get-desktop-path', () => {
@@ -1339,6 +1362,7 @@ app.whenReady().then(async () => {
         // 首先启动Java后端（授权API需要）
         log('启动Java后端以验证授权...');
         const loadingWindow = new BrowserWindow({
+            icon: windowIcon,
             width: 400,
             height: 300,
             frame: false,

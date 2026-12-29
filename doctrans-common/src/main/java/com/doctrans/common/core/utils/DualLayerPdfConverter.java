@@ -304,6 +304,10 @@ public class DualLayerPdfConverter {
      * @throws Exception 转换过程中可能抛出的异常
      */
     public static void convertToDualLayerPdf(String inputPath, String outputPath) throws Exception {
+        convertToDualLayerPdf(inputPath, outputPath, false);
+    }
+
+    public static void convertToDualLayerPdf(String inputPath, String outputPath, boolean highDefinition) throws Exception {
         log.info("开始双层PDF转换: {} -> {}", inputPath, outputPath);
 
         // 参数校验
@@ -336,7 +340,7 @@ public class DualLayerPdfConverter {
             if (OCR_TYPE_RAPID.equals(ocrType) || "true".equals(System.getProperty("use.rapidocr"))) {
                 // 【推荐】方案R：使用RapidOCR（高性能，完全离线）
                 log.info("使用 RapidOCR 方案（推荐，高性能）");
-                convertWithRapidOcr(inputPath, outputPath);
+                convertWithRapidOcr(inputPath, outputPath, highDefinition);
             } else if (OCR_TYPE_LOCAL_PADDLE.equals(ocrType)) {
                 // 方案D：使用本地PaddleOCR 3.3
                 log.info("使用本地PaddleOCR 3.3方案");
@@ -471,8 +475,8 @@ public class DualLayerPdfConverter {
      * @param outputPath 输出文件路径
      * @throws Exception 转换失败时抛出异常
      */
-    private static void convertWithRapidOcr(String inputPath, String outputPath) throws Exception {
-        log.info("使用 RapidOCR 生成双层PDF (DPI={})", PDF_EXTRACT_DPI);
+    private static void convertWithRapidOcr(String inputPath, String outputPath, boolean highDefinition) throws Exception {
+        log.info("使用 RapidOCR 生成双层PDF (高清={})", highDefinition);
 
         String pythonPath = getPythonPath();
         String rapidOcrScript = getRapidOcrScriptPath();
@@ -520,8 +524,8 @@ public class DualLayerPdfConverter {
             } else if (isPdfFile(inputPath)) {
                 pdfInput = true;
                 // PDF需要先转换为图片 - 使用自适应DPI和无损PNG（质量与性能平衡）
-                log.info("PDF输入：转换为无损PNG图片 (自适应DPI，默认300 DPI - 质量与性能平衡)");
-                PdfImageExtractionResult extractionResult = convertPdfToImagesWithDpi(inputPath, tempDir);
+                log.info("PDF输入：转换为无损PNG图片");
+                PdfImageExtractionResult extractionResult = convertPdfToImagesWithDpi(inputPath, tempDir, highDefinition);
                 if (extractionResult.images.length == 0) {
                     throw new RuntimeException("PDF转图片失败");
                 }
@@ -1043,10 +1047,10 @@ public class DualLayerPdfConverter {
      * @throws Exception 转换失败时抛出异常
      */
     private static String[] convertPdfToImages(String pdfPath, String outputDir) throws Exception {
-        return convertPdfToImagesWithDpi(pdfPath, outputDir).images;
+        return convertPdfToImagesWithDpi(pdfPath, outputDir, false).images;
     }
 
-    private static PdfImageExtractionResult convertPdfToImagesWithDpi(String pdfPath, String outputDir) throws Exception {
+    private static PdfImageExtractionResult convertPdfToImagesWithDpi(String pdfPath, String outputDir, boolean highDefinition) throws Exception {
         String pythonPath = getPythonPath();
 
         // 检查是否安装了pdf2image（使用缓存，仅首次检测）
@@ -1093,8 +1097,9 @@ public class DualLayerPdfConverter {
         }
 
         // 【质量与性能平衡】智能选择DPI
-        int actualDpi = PDF_EXTRACT_DPI;  // 默认使用配置的DPI
-        if (ADAPTIVE_DPI_ENABLED) {
+        // 每个任务独立选择渲染精度，尊重管理员设置的上限。
+        int actualDpi = highDefinition ? Math.min(300, PDF_EXTRACT_MAX_DPI) : PDF_EXTRACT_DPI;
+        if (!highDefinition && ADAPTIVE_DPI_ENABLED) {
             try {
                 int originalDpi = detectPdfOriginalDpi(pdfPath);
                 if (originalDpi > 0) {
@@ -1141,7 +1146,7 @@ public class DualLayerPdfConverter {
         };
 
         log.info("【质量与性能平衡】PDF转图片: DPI={} ({}), maxDpi={}, threadCount={}, 格式=PNG (无损), 路径: {}",
-                actualDpi, ADAPTIVE_DPI_ENABLED ? "自适应" : "固定",
+                actualDpi, !highDefinition && ADAPTIVE_DPI_ENABLED ? "自适应" : "固定",
                 PDF_EXTRACT_MAX_DPI, PDF_EXTRACT_THREAD_COUNT, pdfPath);
 
         ProcessBuilder pb = new ProcessBuilder(command);

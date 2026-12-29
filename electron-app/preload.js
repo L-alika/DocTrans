@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     readFile: (filePath) => ipcRenderer.invoke('read-file', filePath),
 
     // 获取默认输出路径
+    openOutputDir: dir => ipcRenderer.invoke('open-output-dir', dir),
     getDefaultOutputPath: () => ipcRenderer.invoke('get-default-output-path'),
 
     // 获取桌面路径

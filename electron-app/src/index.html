@@ -39,9 +39,9 @@
             theme: {
                 extend: {
                     colors: {
-                        "primary": "#dc2626",
-                        "primary-hover": "#b91c1c",
-                        "background": "#eef2f7",
+                        "primary": "#c62838",
+                        "primary-hover": "#a51f2f",
+                        "background": "#f7f7f8",
                         "surface": "#ffffff",
                         "border": "#e2e8f0",
                     },
@@ -207,7 +207,7 @@ function renderQc() {
             border-radius: 3px;
         }
         .drag-over {
-            border-color: #dc2626 !important;
+            border-color: #c62838 !important;
             background-color: #fef2f2 !important;
         }
         .file-item {
@@ -268,19 +268,19 @@ function renderQc() {
         }
         .log-info { color: #60a5fa; }
         .log-warn { color: #fbbf24; }
-        .log-error { color: #f87171; }
+        .log-error { color: #e46a71; }
         .log-success { color: #4ade80; }
         .log-debug { color: #9ca3af; }
 
         /* ============ 2026 UI 焕新：侧边导航 + 卡片化布局（纯样式层，不改功能/逻辑） ============ */
         :root{
-            --ui-accent:#dc2626; --ui-accent-dark:#b91c1c; --ui-ink:#0f172a;
-            --ui-muted:#64748b; --ui-line:#e2e8f0; --ui-bg:#eef2f7;
-            --ui-card-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.12);
+            --ui-accent:#c62838; --ui-accent-dark:#a51f2f; --ui-ink:#0f172a;
+            --ui-muted:#64748b; --ui-line:#e7e5e6; --ui-bg:#f7f7f8;
+            --ui-card-shadow:0 2px 5px rgba(40,30,32,.025);
             --ui-sidebar-w:216px; --ui-header-h:64px;
         }
-        body{ background:linear-gradient(180deg,#f4f7fb 0%,var(--ui-bg) 100%) !important; color:#1e293b; }
-        ::selection{ background:#fecaca; }
+        body{ background:var(--ui-bg) !important; color:#27272a; }
+        ::selection{ background:#ffdadd; }
         ::-webkit-scrollbar{ width:8px; height:8px; }
         ::-webkit-scrollbar-thumb{ background:#c3ccd9; border-radius:4px; border:2px solid transparent; background-clip:content-box; }
         ::-webkit-scrollbar-thumb:hover{ background:#94a3b8; background-clip:content-box; }
@@ -290,27 +290,25 @@ function renderQc() {
             backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--ui-line) !important;
             box-shadow:0 1px 12px -6px rgba(15,23,42,.15); padding:0 24px !important; }
         header h1{ font-size:17px !important; letter-spacing:.02em; }
-        header h1::after{ content:"PDF · OFD · OCR"; display:block; font-size:10px; font-weight:500;
-            letter-spacing:.18em; color:#94a3b8; margin-top:1px; }
+
         #logoutBtn{ padding:7px 12px; border:1px solid var(--ui-line); border-radius:999px; background:#fff; }
-        #logoutBtn:hover{ border-color:#fecaca; background:#fef2f2; }
+        #logoutBtn:hover{ border-color:#ffdadd; background:#fef2f2; }
 
         /* 左侧导航（原顶部页签栏，仅布局变换，按钮 id/事件不变） */
         #topTabBar{ top:var(--ui-header-h) !important; left:0 !important; right:auto !important; bottom:0;
             width:var(--ui-sidebar-w); height:auto !important; flex-direction:column; gap:4px;
             padding:18px 14px; overflow-y:auto; border-bottom:none !important;
-            background:linear-gradient(180deg,#111c30 0%,#0b1220 100%) !important;
-            box-shadow:8px 0 24px -18px rgba(2,6,23,.55); }
+            background:#fff !important;
+            border-right:1px solid var(--ui-line); }
         #topTabBar::before{ content:"功能导航"; display:block; padding:2px 12px 10px;
             font-size:11px; letter-spacing:.22em; color:#5b6b84; }
         #topTabBar button{ flex:none !important; justify-content:flex-start !important; width:100%;
             padding:11px 14px !important; border:none !important; border-radius:12px;
-            color:#a8b6cc !important; background:transparent !important; font-size:14px;
+            color:#525259 !important; background:transparent !important; font-size:14px;
             transition:background .18s,color .18s,transform .18s; white-space:nowrap; }
         #topTabBar button .material-symbols-outlined{ font-size:20px; }
-        #topTabBar button:hover{ background:rgba(148,163,184,.14) !important; color:#e2e8f0 !important; }
-        #topTabBar button.text-primary{ background:linear-gradient(90deg,var(--ui-accent),#f0433a) !important;
-            color:#fff !important; box-shadow:0 8px 18px -8px rgba(220,38,38,.75); }
+        #topTabBar button:hover{ background:#f7f6f6 !important; color:#28272a !important; }
+        #topTabBar button.text-primary{ background:#fff0f0 !important; color:#b62032 !important; font-weight:650; }
         #topTabBar button:active{ transform:scale(.98); }
 
         /* 内容区 */
@@ -319,22 +317,16 @@ function renderQc() {
         main .rounded-xl, main .rounded-2xl{ border-radius:16px !important; }
         main .border-border{ border-color:var(--ui-line) !important; }
 
-        /* 拖放区 */
-        #dropZone{ background:linear-gradient(180deg,#fff 0%,#fff7f7 100%) !important;
-            border-color:#f3c2c2 !important; transition:border-color .2s,box-shadow .2s,transform .2s; }
-        #dropZone:hover{ border-color:#f87171 !important; box-shadow:0 12px 28px -16px rgba(220,38,38,.35); }
-
         /* 按钮与表单 */
         button{ transition:background-color .18s,color .18s,border-color .18s,box-shadow .18s,transform .12s; }
         button:active:not(:disabled){ transform:translateY(1px); }
         button:disabled{ opacity:.55; cursor:not-allowed; }
-        .bg-primary{ background:linear-gradient(180deg,#e53232,var(--ui-accent)) !important;
-            box-shadow:0 8px 18px -10px rgba(220,38,38,.8); }
-        .bg-primary:hover{ background:linear-gradient(180deg,var(--ui-accent),var(--ui-accent-dark)) !important; }
+        .bg-primary{ background:var(--ui-accent) !important; box-shadow:none !important; }
+        .bg-primary:hover{ background:var(--ui-accent-dark) !important; }
         input[type="text"],input[type="number"],input[type="password"],input:not([type]),select,textarea{
             border-radius:10px !important; }
-        input:focus,select:focus,textarea:focus{ outline:none !important; border-color:#f87171 !important;
-            box-shadow:0 0 0 3px rgba(220,38,38,.14) !important; }
+        input:focus,select:focus,textarea:focus{ outline:none !important; border-color:#e46a71 !important;
+            box-shadow:0 0 0 3px rgba(190,34,51,.14) !important; }
         input[type="checkbox"],input[type="radio"]{ accent-color:var(--ui-accent); width:16px; height:16px; }
 
         /* 表格 */
@@ -345,10 +337,10 @@ function renderQc() {
         tbody tr:hover{ background:#f8fafc; }
 
         /* 文件列表 / 空状态 / 状态标签 */
-        .file-item:hover{ background-color:#fff7f7 !important; }
+        .file-item:hover{ background-color:#fff8f7 !important; }
         .status-badge{ padding:3px 10px; font-weight:600; letter-spacing:.02em; }
         #emptyState,#logEmptyState,#statsEmptyState{ color:#94a3b8; }
-        #overallProgressBar{ background:linear-gradient(90deg,#f0433a,var(--ui-accent)) !important; }
+        #overallProgressBar{ background:linear-gradient(90deg,#e2575e,var(--ui-accent)) !important; }
 
         /* 弹窗与遮罩 */
         #convertingOverlay{ background:rgba(15,23,42,.5) !important; backdrop-filter:blur(6px); }
@@ -363,13 +355,14 @@ function renderQc() {
             #topTabBar button .material-symbols-outlined{ font-size:22px !important; }
         }
     </style>
+    <link rel="stylesheet" href="./home.css">
 </head>
 <body class="bg-background text-slate-800 min-h-screen">
     <!-- Header -->
     <header class="h-16 bg-surface border-b border-border flex items-center px-6 fixed w-full top-0 z-50">
         <div class="flex items-center gap-3">
-            <div class="w-9 h-9 bg-white rounded-lg flex items-center justify-center overflow-hidden shadow-sm">
-                <img src="../assets/icon.svg" alt="Logo" class="w-full h-full object-contain p-0.5">
+            <div class="w-9 h-9 flex items-center justify-center">
+                <img src="../assets/icon.png" alt="Logo" class="w-full h-full object-contain">
             </div>
             <div>
                 <h1 class="font-bold text-lg leading-tight text-slate-900">档通 DocTrans</h1>
@@ -387,7 +380,7 @@ function renderQc() {
     <!-- Top Tab Bar -->
     <div id="topTabBar" class="fixed top-16 left-0 right-0 h-12 bg-white border-b border-border z-40 flex">
         <button id="topTabPdf" class="flex-1 px-6 py-3 text-sm font-medium text-primary border-b-2 border-primary bg-white flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">picture_as_pdf</span>
+            <svg aria-hidden="true" class="home-glyph glyph-picture_as_pdf" viewBox="0 0 24 24"><path d="M5 3h10l4 4v4M5 3v18h9M14 3v5h5M10 15h11m-4-4 4 4-4 4"/></svg>
             格式转换
         </button>
         <button id="topTabCopy" style="display: none;" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
@@ -399,43 +392,43 @@ function renderQc() {
             统计信息
         </button>
         <button id="topTabTasks" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">task_alt</span>
+            <svg aria-hidden="true" class="home-glyph glyph-task_alt" viewBox="0 0 24 24"><path d="M21 11v1a9 9 0 1 1-5-8M8 11l4 4 9-10"/></svg>
             任务中心
         </button>
         <button id="topTabArchive" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">fact_check</span>
+            <svg aria-hidden="true" class="home-glyph glyph-fact_check" viewBox="0 0 24 24"><path d="M8 4H5v17h14V4h-3M8 3h8v4H8zM8 13l3 3 5-5"/></svg>
             档案著录
         </button>
         <button id="topTabQc" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">rule</span>
+            <svg aria-hidden="true" class="home-glyph glyph-rule" viewBox="0 0 24 24"><path d="M3 6h8M3 12h8M3 18h8M15 6l2 2 4-5M15 15l5 5m0-5-5 5"/></svg>
             转换前质检
         </button>
         <button id="topTabProof" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">spellcheck</span>
+            <svg aria-hidden="true" class="home-glyph glyph-spellcheck" viewBox="0 0 24 24"><path d="M3 16 8 4l5 12M5 12h6M12 19l3 2 6-7"/></svg>
             OCR 校对
         </button>
         <button id="topTabMeta" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">description</span>
+            <svg aria-hidden="true" class="home-glyph glyph-description" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v6h5M9 13h6M9 17h4"/></svg>
             元数据模板
         </button>
         <button id="topTabToolbox" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">construction</span>
+            <svg aria-hidden="true" class="home-glyph glyph-construction" viewBox="0 0 24 24"><path d="M4 4l5 5M3 3l3 1 1 2-1 1-2-1zM12 14l7 7 2-2-7-7M21 4l-4 4-2-2 4-4a6 6 0 0 0-7 7L3 18l3 3 9-9a6 6 0 0 0 6-8"/></svg>
             PDF 工具箱
         </button>
         <button id="topTabSearch" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">search</span>
+            <svg aria-hidden="true" class="home-glyph glyph-search" viewBox="0 0 24 24"><path d="M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5"/></svg>
             全文检索
         </button>
         <button id="topTabTable" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">table</span>
+            <svg aria-hidden="true" class="home-glyph glyph-table" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 10h18M3 15h18M9 10v10M15 10v10"/></svg>
             表格识别
         </button>
         <button id="topTabWatch" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">visibility</span>
+            <svg aria-hidden="true" class="home-glyph glyph-visibility" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>
             文件夹监控
         </button>
         <button id="topTabClassify" class="flex-1 px-6 py-3 text-sm font-medium text-slate-500 hover:text-slate-700 border-b-2 border-transparent flex items-center justify-center gap-2">
-            <span class="material-symbols-outlined text-sm">sell</span>
+            <svg aria-hidden="true" class="home-glyph glyph-sell" viewBox="0 0 24 24"><path d="M3 3h9l10 10-9 9L3 12ZM9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>
             智能分类
         </button>
     </div>
@@ -447,54 +440,27 @@ function renderQc() {
             <!-- File Upload Section -->
             <div class="flex-1 p-6 flex flex-col overflow-hidden">
                 <div class="flex-shrink-0">
-                    <!-- Upload Area -->
-                    <div id="dropZone" class="bg-surface rounded-2xl border-2 border-dashed border-border hover:border-red-300 transition-colors p-6 mb-4 cursor-pointer">
-                        <div class="flex flex-col items-center justify-center text-center">
-                            <div class="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center mb-3">
-                                <span class="material-symbols-outlined text-2xl text-primary">cloud_upload</span>
-                            </div>
-                            <h3 class="text-base font-bold text-slate-900 mb-1">拖拽文件到此处</h3>
-                            <p class="text-sm text-slate-500 mb-1">或点击选择文件</p>
-                            <p id="supportedFormatsTip" class="text-xs text-slate-400 mb-4">支持 JPG、PNG、TIFF、BMP、PDF、DOC、XLS、PPT 格式</p>
-                            <button id="selectFilesBtn" class="px-5 py-2 bg-primary hover:bg-primary-hover text-white font-semibold rounded-xl transition-colors flex items-center gap-2 shadow-md shadow-red-100">
-                                <span class="material-symbols-outlined text-sm">add</span>
-                                <span>选择文件</span>
-                            </button>
-                            <input type="file" id="fileInput" multiple accept=".jpg,.jpeg,.png,.tiff,.tif,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" class="hidden">
-                        </div>
+                    <div class="home-heading">
+                        <h2>文档转换</h2>
+                        <span id="modeLabel">快速转换 · PDF</span>
                     </div>
-
-                    <!-- Input & Output Location -->
-                    <div class="grid grid-cols-2 gap-4 mb-4">
-                        <!-- Input Location -->
-                        <div class="bg-surface rounded-xl border border-border p-3">
-                            <label class="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-2">
-                                <span class="material-symbols-outlined text-slate-500 text-sm">folder</span>
-                                输入目录
-                            </label>
-                            <div class="flex gap-2">
-                                <input type="text" id="inputPath" placeholder="选择文件夹或拖拽文件" readonly class="flex-1 px-3 py-2 rounded-lg border border-border bg-slate-50 text-sm text-slate-600 truncate">
-                                <button id="selectInputBtn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors" title="选择文件夹">
-                                    <span class="material-symbols-outlined text-slate-600 text-sm">folder</span>
-                                </button>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">选择包含图片的文件夹，自动读取所有支持格式的文件</p>
+                    <div id="dropZone">
+                        <span class="material-symbols-outlined drop-symbol" aria-hidden="true">upload_file</span>
+                        <h3>拖放文件到这里</h3>
+                        <p id="supportedFormatsTip">支持图片、PDF 和 Office 文档</p>
+                        <div class="import-actions">
+                            <button id="selectFilesBtn" class="bg-primary"><svg aria-hidden="true" class="home-glyph glyph-add" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>选择文件</button>
+                            <button id="selectInputBtn"><svg aria-hidden="true" class="home-glyph glyph-folder_open" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 19l3-8h16l-3 8H3Z"/></svg>选择文件夹</button>
                         </div>
-
-                        <!-- Output Location -->
-                        <div class="bg-surface rounded-xl border border-border p-3">
-                            <label class="text-sm font-semibold text-slate-700 mb-2 block flex items-center gap-2">
-                                <span class="material-symbols-outlined text-slate-500 text-sm">folder_open</span>
-                                输出位置
-                            </label>
-                            <div class="flex gap-2">
-                                <input type="text" id="outputPath" placeholder="请选择输出目录" value="" readonly class="flex-1 px-3 py-2 rounded-lg border border-border bg-slate-50 text-sm text-slate-600 truncate">
-                                <button id="selectOutputBtn" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors" title="选择输出目录">
-                                    <span class="material-symbols-outlined text-slate-600 text-sm">folder_open</span>
-                                </button>
-                            </div>
-                            <p id="outputPathTip" class="text-xs text-slate-400 mt-1">转换后的PDF文件将保存到此目录</p>
-                        </div>
+                        <input type="file" id="fileInput" multiple accept=".jpg,.jpeg,.png,.tiff,.tif,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" hidden>
+                        <input id="inputPath" readonly aria-label="输入目录" placeholder="">
+                    </div>
+                    <div class="destination">
+                        <label for="outputPath">保存到</label>
+                        <input id="outputPath" readonly placeholder="请选择输出目录">
+                        <button id="selectOutputBtn">更改</button>
+                        <button id="openOutputBtn" disabled>打开目录</button>
+                        <span id="outputPathTip" class="sr-only"></span>
                     </div>
                 </div>
 
@@ -504,7 +470,7 @@ function renderQc() {
                         <div class="flex items-center justify-between px-4 py-2 border-b border-border bg-slate-50">
                             <div class="flex items-center gap-1">
                                 <button id="tabFiles" class="px-3 py-1.5 text-sm font-medium text-primary border-b-2 border-primary bg-white flex items-center gap-1.5 transition-colors">
-                                    <span class="material-symbols-outlined text-sm">description</span>
+                                    <svg aria-hidden="true" class="home-glyph glyph-description" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v6h5M9 13h6M9 17h4"/></svg>
                                     文件列表
                                     <span id="fileCount" class="px-1.5 py-0.5 bg-primary text-white text-xs rounded-full min-w-[18px] text-center">0</span>
                                 </button>
@@ -514,6 +480,7 @@ function renderQc() {
                                     <span id="logCount" class="px-1.5 py-0.5 bg-slate-200 text-slate-600 text-xs rounded-full min-w-[18px] text-center hidden">0</span>
                                 </button>
                             </div>
+                            <button id="retryFailedBtn" class="hidden text-sm text-primary px-2 py-1 rounded hover:bg-red-50" title="将失败项放回待转换列表，检查设置后再开始">重新排队</button>
                             <button id="clearAllBtn" class="text-sm text-slate-500 hover:text-red-500 transition-colors flex items-center gap-1 px-2 py-1 rounded hover:bg-red-50">
                                 <span class="material-symbols-outlined text-sm">delete</span>
                                 清空
@@ -537,9 +504,8 @@ function renderQc() {
                         <!-- 文件列表内容 -->
                         <div id="fileListContainer" class="flex-1 overflow-y-auto">
                             <div id="emptyState" class="p-4 text-center">
-                                <span class="material-symbols-outlined text-5xl text-slate-200 mb-3 block">cloud_upload</span>
-                                <p class="text-slate-500 text-sm font-medium">暂无文件</p>
-                                <p class="text-slate-400 text-xs mt-1">点击上方按钮或拖拽文件到上方，或选择输入目录</p>
+                                <p class="text-slate-500 text-sm font-medium">还没有添加文件</p>
+                                <p class="text-slate-400 text-xs mt-1">添加后可在这里查看进度和结果</p>
                             </div>
                             <div id="fileList" class="hidden divide-y divide-border"></div>
                         </div>
@@ -557,7 +523,7 @@ function renderQc() {
 
                         <!-- 底部状态栏 -->
                         <div class="flex-shrink-0 px-4 py-2 border-t border-border bg-slate-50">
-                            <p id="statusText" class="text-xs text-slate-400 text-center">请先添加文件</p>
+                            <p id="statusText" role="status" aria-live="polite" class="text-xs text-slate-400 text-center">请先添加文件</p>
                         </div>
                     </div>
             </div>
@@ -921,8 +887,21 @@ function renderQc() {
 
         <!-- Right: Settings Panel -->
         <div id="settingsPanel" class="w-96 bg-surface border-l border-border p-6 overflow-auto">
-            <h3 class="font-bold text-slate-900 mb-6">转换设置</h3>
-
+            <fieldset id="modeSettings">
+                <legend>转换模式</legend>
+                <div id="modeChoices">
+                    <label><input type="radio" name="preset" value="quick" checked>
+                        <svg aria-hidden="true" class="home-glyph glyph-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>
+                        <span><b>快速转换</b><small>直接生成 PDF，跳过文字识别</small></span></label>
+                    <label><input type="radio" name="preset" value="hd">
+                        <svg aria-hidden="true" class="home-glyph glyph-document_scanner" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M7 8h10M5 12h14M7 16h6"/></svg>
+                        <span><b>高清转换</b><small>识别扫描件文字，生成可搜索 PDF</small></span></label>
+                    <label><input type="radio" name="preset" value="archive">
+                        <svg aria-hidden="true" class="home-glyph glyph-inventory_2" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>
+                        <span><b>档案专业模式</b><small>PDF / OFD、合并拆分与归档规则</small></span></label>
+                </div>
+                <p id="modeHint">已有 PDF 原样复制。转换文件夹时保留子目录结构。</p>
+                <div id="advancedSettings" hidden>
             <!-- Output Format Toggle (PDF/OFD) -->
             <div class="mb-4">
                 <label class="text-sm font-semibold text-slate-700 mb-3 block">输出格式</label>
@@ -1086,10 +1065,18 @@ function renderQc() {
             <div id="folderCreateRuleSection" class="mb-6">
                 <label class="text-sm font-semibold text-slate-700 mb-3 block">输出文件夹规则</label>
                 <select id="folderCreateRule" class="w-full px-3 py-2 rounded-lg border border-border text-sm focus:outline-none focus:border-primary transition-colors bg-white">
-                    <option value="0" selected>规则0：不创建文件夹（默认）</option>
+                    <option value="0" selected>直接保存到输出目录</option>
+                    <option value="1">按档号分层建目录</option>
+                    <option value="2">按档号逐层累积建目录</option>
+                    <option value="3">路径累积，去掉件号层</option>
+                    <option value="4">按路径逐层累积</option>
+                    <option value="5">保留原目录结构</option>
+                    <option value="6">按路径命名并保留目录</option>
+                    <option value="7">按路径命名，去掉件号层</option>
+                    <option value="8">按档号合并，去掉件号层</option>
                 </select>
                 <p class="text-xs text-slate-400 mt-1">
-                    合并模式：自动使用输入目录名作为文件名，如选择 J001\WS\BGS\0005 → J001-WS-BGS-0005.pdf
+                    选择文件夹后可使用路径规则。合并时按末级文件夹分组。
                 </p>
             </div>
 
@@ -1122,8 +1109,9 @@ function renderQc() {
                 </div>
             </div>
 
-            <!-- Action Button -->
-            <div class="pt-4 border-t border-border mt-6">
+                </div>
+            </fieldset>
+            <div class="convert-actions">
                 <button id="startConvertBtn" class="w-full bg-primary hover:bg-primary-hover text-white font-semibold py-3 rounded-xl transition-colors flex items-center justify-center gap-2 shadow-md shadow-red-100 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
                     <span class="material-symbols-outlined text-sm">play_arrow</span>
                     <span>开始转换</span>
@@ -1155,12 +1143,13 @@ function renderQc() {
             </div>
 
             <!-- License Management -->
-            <div class="pt-4 border-t border-border mt-4">
+            <details class="pt-4 border-t border-border mt-4">
+                <summary class="text-xs text-slate-500 cursor-pointer">设备授权</summary>
                 <button id="unbindBtn" class="w-full text-slate-500 hover:text-red-500 text-sm py-2 rounded-lg transition-colors flex items-center justify-center gap-1 hover:bg-red-50">
                     <span class="material-symbols-outlined text-sm">vpn_key_off</span>
                     <span>解绑设备授权</span>
                 </button>
-            </div>
+            </details>
         </div>
 
         <!-- Right: 档案著录面板 -->
@@ -1340,6 +1329,8 @@ function renderQc() {
         // ==================== 状态管理 ====================
         let files = [];
         let isConverting = false;
+        let conversionRun = 0;
+        let cancellingUpload = null;
         let checkInterval = null; // 转换状态检查定时器
         let inputDirectory = null; // 输入目录路径（如果使用了目录模式）
         let lastSelectedOutputMode = 'double'; // 保存最后选中的PDF输出模式
@@ -1470,6 +1461,11 @@ function renderQc() {
         // ==================== 初始化 ====================
         document.addEventListener('DOMContentLoaded', () => {
             initUserInfo();
+            // LFS 图标字体缺失时仍显示文字导航，避免把英文图标名当作按钮。
+            document.fonts.load('20px "Material Symbols Outlined"').then(fonts => {
+                if (!fonts.length) document.body.classList.add('text-icons');
+            }).catch(() => document.body.classList.add('text-icons'));
+            initPresets();
             initDefaultPaths();
             initOutputModeListener();
             initFolderCreateRuleListener();
@@ -1703,6 +1699,11 @@ function renderQc() {
 
         // 初始化标签页切换
         function initTabSwitcher() {
+            document.querySelectorAll('#topTabBar button').forEach(button => {
+                const label = button.lastChild.textContent.trim();
+                button.title = label;
+                button.setAttribute('aria-label', label);
+            });
             // 顶层标签
             topTabPdf.addEventListener('click', () => switchTopTab('pdf'));
             topTabCopy.addEventListener('click', () => switchTopTab('copy'));
@@ -2711,7 +2712,48 @@ function renderQc() {
         }
 
         // 获取当前选中的输出模式（考虑 PDF/OFD 格式切换）
+        let preset = 'quick';
+
+        function initPresets() {
+            const labels = {
+                quick: ['快速转换 · PDF', '已有 PDF 原样复制。转换文件夹时保留子目录结构。'],
+                hd: ['高清转换 · PDF', '扫描 PDF 优先按 300 DPI 渲染，图片按原始像素识别。耗时和文件体积可能增加。'],
+                archive: ['档案专业模式', '按需选择输出格式与目录规则。合并文件请先选择文件夹。']
+            };
+            document.getElementById('modeChoices').addEventListener('change', event => {
+                if (isConverting) return;
+                const next = event.target.value;
+                if (next !== 'archive' && !inputDirectory && files.some(f => /\.ofd$/i.test(f.name))) {
+                    document.querySelector('input[name="preset"][value="archive"]').checked = true;
+                    showNotification('列表包含 OFD，请先移除或在档案专业模式中处理', 'warning');
+                    return;
+                }
+                preset = next;
+                document.getElementById('advancedSettings').hidden = preset !== 'archive';
+                document.getElementById('modeLabel').textContent = labels[preset][0];
+                document.getElementById('modeHint').textContent = labels[preset][1];
+                if (preset !== 'archive' && document.getElementById('pdfOutputModes').classList.contains('hidden')) {
+                    switchOutputFormat('pdf');
+                }
+                updateOutputModeVisibility();
+                updateFileList();
+            });
+            document.getElementById('openOutputBtn').addEventListener('click', async () => {
+                try {
+                    if (await window.electronAPI?.openOutputDir(outputPath.value)) return;
+                } catch (err) { console.warn(err); }
+                showNotification('无法打开目录，请重新选择保存位置', 'warning');
+            });
+        }
+
+        function selectedFolderRule() {
+            if (preset !== 'archive') return inputDirectory ? '5' : '0';
+            return document.getElementById('folderCreateRule').value;
+        }
+
         function getSelectedOutputMode() {
+            if (preset === 'quick') return 'single';
+            if (preset === 'hd') return 'hd';
             const pdfModes = document.getElementById('pdfOutputModes');
             const ofdModes = document.getElementById('ofdOutputModes');
 
@@ -2772,15 +2814,15 @@ function renderQc() {
                 ofdModes.classList.remove('hidden');
 
                 // 更新支持的文件扩展名和界面提示
-                supportedExtensions = ['.jpg', '.jpeg', '.png', '.tiff', '.tif', '.bmp', '.pdf', '.ofd'];
+                supportedExtensions = ['.jpg', '.jpeg', '.png', '.tiff', '.tif', '.bmp', '.pdf', '.ofd', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx'];
                 if (supportedFormatsTip) {
-                    supportedFormatsTip.textContent = '支持 JPG、JPEG、PNG、TIFF、BMP、PDF、OFD 格式';
+                    supportedFormatsTip.textContent = '支持图片、PDF、OFD 和 Office 文档';
                 }
                 if (outputPathTip) {
                     outputPathTip.textContent = '转换后的OFD文件将保存到此目录';
                 }
                 if (fileInput) {
-                    fileInput.accept = '.jpg,.jpeg,.png,.tiff,.tif,.bmp,.pdf,.ofd';
+                    fileInput.accept = '.jpg,.jpeg,.png,.tiff,.tif,.bmp,.pdf,.ofd,.doc,.docx,.xls,.xlsx,.ppt,.pptx';
                 }
             }
 
@@ -3002,6 +3044,11 @@ function renderQc() {
             if (rule6Option) rule6Option.disabled = false;
             if (rule7Option) rule7Option.disabled = false;
             if (rule8Option) rule8Option.disabled = false;
+            if (!inputDirectory) {
+                for (const option of [rule3Option, rule4Option, rule5Option, rule6Option, rule7Option, rule8Option]) {
+                    if (option) option.disabled = true;
+                }
+            }
 
             // 如果当前选中的是禁用的规则，切换到规则0
             const currentValue = folderCreateRule.value;
@@ -3021,6 +3068,7 @@ function renderQc() {
             // 规则8仅合并模式可用
             const rule8Option = folderCreateRule.querySelector('option[value="8"]');
             if (rule8Option) rule8Option.disabled = true;
+            if (folderCreateRule.value === '8') folderCreateRule.value = '0';
             // 重新检查规则3/4/5/6/7是否需要输入目录
             updateRule6Availability();
         }
@@ -3084,6 +3132,7 @@ function renderQc() {
             const rule4Option = folderCreateRule.querySelector('option[value="4"]');
             const rule6Option = folderCreateRule.querySelector('option[value="6"]');
             const rule7Option = folderCreateRule.querySelector('option[value="7"]');
+            folderCreateRule.querySelector('option[value="5"]').disabled = !inputDirectory;
 
             if (inputDirectory) {
                 // 文件夹模式：启用所有规则
@@ -3124,7 +3173,7 @@ function renderQc() {
 
                 // 如果当前选中的是被禁用的规则，自动切换到默认规则
                 const currentValue = folderCreateRule.value;
-                if (currentValue !== '0') {
+                if (['3','4','5','6','7','8'].includes(currentValue)) {
                     folderCreateRule.value = '0';
                     // 触发change事件更新UI
                     folderCreateRule.dispatchEvent(new Event('change'));
@@ -3135,6 +3184,8 @@ function renderQc() {
         // 兼容旧函数名
         function updateRule6Availability() {
             updateRuleAvailability();
+            const mode = getSelectedOutputMode();
+            if (mode === 'merge' || mode === 'merge_ofd') updateMergeModeRuleAvailability();
         }
 
         // 页面卸载时停止所有定时器
@@ -3155,11 +3206,12 @@ function renderQc() {
             }
         }
 
-        // 初始化默认路径
         async function initDefaultPaths() {
-            // 输出目录默认为空，需要用户手动选择
-            outputPath.value = '';
-            outputPath.placeholder = '请选择输出目录';
+            try {
+                const dir = await window.electronAPI?.getDefaultOutputPath();
+                if (dir && !outputPath.value) outputPath.value = dir;
+            } catch (err) { console.warn('默认目录不可用', err); }
+            updateFileList();
         }
 
         // ==================== 文件上传区域 ====================
@@ -3173,7 +3225,7 @@ function renderQc() {
             fileInput.click();
         });
         dropZone.addEventListener('click', (e) => {
-            if (e.target !== selectFilesBtn && !selectFilesBtn.contains(e.target)) {
+            if (!e.target.closest('button, input')) {
                 // 转换中禁止打开文件选择
                 if (isConverting) {
                     showNotification('转换进行中，请等待完成后再添加文件', 'warning');
@@ -3299,11 +3351,13 @@ function renderQc() {
             }
 
             // 检查重复文件（使用文件名+大小+修改时间作为唯一标识，避免不同文件夹的同名文件被误跳过）
-            const getFileKey = (f) => `${f.name}_${f.size}_${f.lastModified || 0}`;
+            const getFileKey = (f) => `${f.path || f.name}_${f.size}_${f.lastModified || f.file?.lastModified || 0}`;
             const existingKeys = new Set(files.map(getFileKey));
             const uniqueFiles = newFiles.filter(f => {
                 const fileKey = getFileKey(f);
-                return !existingKeys.has(fileKey);
+                if (existingKeys.has(fileKey)) return false;
+                existingKeys.add(fileKey);
+                return true;
             });
 
             if (uniqueFiles.length < newFiles.length) {
@@ -3338,7 +3392,7 @@ function renderQc() {
             }
 
             // 【修复】切换到文件上传模式时，如果当前是合并模式，自动切换回双层模式
-            const currentOutputMode = document.querySelector('input[name="output_mode"]:checked')?.value;
+            const currentOutputMode = getSelectedOutputMode();
             if (currentOutputMode === 'merge') {
                 showNotification('已自动切换为双层PDF模式（合并模式仅在目录模式下可用）', 'info', 3000);
                 const doubleModeRadio = document.querySelector('input[name="output_mode"][value="double"]');
@@ -3354,25 +3408,48 @@ function renderQc() {
             showNotification(`已添加 ${uniqueFiles.length} 个文件`, 'success');
         }
 
-        // 更新文件列表
+        const retryFailedBtn = document.getElementById('retryFailedBtn');
+        retryFailedBtn.addEventListener('click', () => {
+            if (isConverting || inputDirectory) return;
+            for (const f of files) {
+                if (f.status === 'failed') {
+                    Object.assign(f, {status: 'pending', progress: 0, error: '', taskId: null, startedAt: null});
+                }
+            }
+            clearErrorReport();
+            updateFileList();
+        });
+
         function updateFileList() {
             const pendingCount = files.filter(f => f.status === 'pending').length;
             const processingCount = files.filter(f => f.status === 'processing').length;
             const cancelledCount = files.filter(f => f.status === 'cancelled').length;
 
-            fileCount.textContent = pendingCount + processingCount;
+            const failedCount = files.filter(f => f.status === 'failed').length;
+            document.getElementById('modeSettings').disabled = isConverting;
+            document.getElementById('openOutputBtn').disabled = !outputPath.value;
+            outputPath.title = outputPath.value;
+            fileCount.textContent = files.length;
+            clearAllBtn.disabled = isConverting;
+            retryFailedBtn.classList.toggle('hidden', isConverting || !!inputDirectory || !failedCount);
+            retryFailedBtn.textContent = `重新排队失败项 (${failedCount})`;
+            if (!isConverting) document.getElementById('overallProgressBar').style.width = '0%';
 
             // 判断是否可以转换：有待处理文件 或 有输入目录，且必须选择输出目录
             const hasPending = pendingCount > 0;
             const hasOutputDir = outputPath.value && outputPath.value.trim() !== '';
             const canConvert = (hasPending || inputDirectory) && hasOutputDir;
 
+            if (!inputDirectory) {
+                document.querySelector('#emptyState p:first-of-type').textContent = '还没有添加文件';
+                document.querySelector('#emptyState p:last-of-type').textContent = '添加后可在这里查看进度和结果';
+            }
             if (files.length === 0 && !inputDirectory) {
                 // 完全没有任何内容：显示空状态，禁用按钮
                 emptyState.classList.remove('hidden');
                 fileList.classList.add('hidden');
                 startConvertBtn.disabled = true;
-                statusText.textContent = '请先添加文件或选择输入目录';
+                statusText.textContent = '选择文件或文件夹，即可开始转换';
                 statusText.className = 'text-xs text-slate-400 text-center mt-2';
             } else if (files.length === 0 && inputDirectory) {
                 // 目录模式但没有扫描到文件：显示空状态
@@ -3384,49 +3461,59 @@ function renderQc() {
                     statusText.className = 'text-xs text-orange-600 text-center mt-2';
                 } else {
                     statusText.textContent = `已选择输入目录: ${inputDirectory.split(/[\\/]/).pop()}，点击开始转换`;
-                    statusText.className = 'text-xs text-blue-600 text-center mt-2';
+                    statusText.className = 'text-xs text-slate-600 text-center mt-2';
                 }
                 // 更新空状态提示为目录模式
-                document.querySelector('#emptyState p:first-of-type').textContent = '输入目录已选择';
-                document.querySelector('#emptyState p:last-of-type').textContent = '点击开始转换处理目录中的文件';
+                document.querySelector('#emptyState p:first-of-type').textContent = isConverting ? '正在处理输入目录' : '输入目录已选择';
+                document.querySelector('#emptyState p:last-of-type').textContent = isConverting ? '进度按实际转换结果更新' : '点击开始转换处理目录中的文件';
             } else {
                 // 有文件：显示文件列表
                 emptyState.classList.add('hidden');
                 fileList.classList.remove('hidden');
                 startConvertBtn.disabled = isConverting || !canConvert;
                 // 恢复空状态默认提示
-                document.querySelector('#emptyState p:first-of-type').textContent = '暂无文件';
-                document.querySelector('#emptyState p:last-of-type').textContent = '点击上方按钮或拖拽文件到此处';
+                document.querySelector('#emptyState p:first-of-type').textContent = '还没有添加文件';
+                document.querySelector('#emptyState p:last-of-type').textContent = '添加后可在这里查看进度和结果';
 
                 if (isConverting && processingCount > 0) {
                     statusText.textContent = `正在转换... (${processingCount} 个处理中)`;
                     updateConvertingStatus(`正在转换... (${processingCount} 个处理中)`);
-                    statusText.className = 'text-xs text-blue-600 text-center mt-2';
+                    statusText.className = 'text-xs text-slate-600 text-center mt-2';
                 } else if (isConverting && processingCount === 0) {
                     // 【修复】转换中但没有处理中的文件，即将完成
                     statusText.textContent = '即将完成...';
-                    statusText.className = 'text-xs text-blue-600 text-center mt-2';
+                    statusText.className = 'text-xs text-slate-600 text-center mt-2';
                 } else if (!hasOutputDir) {
                     statusText.textContent = '请选择输出目录';
                     statusText.className = 'text-xs text-orange-600 text-center mt-2';
                 } else if (inputDirectory) {
                     statusText.textContent = `已选择输入目录: ${inputDirectory.split(/[\\/]/).pop()}，点击开始转换`;
-                    statusText.className = 'text-xs text-blue-600 text-center mt-2';
+                    statusText.className = 'text-xs text-slate-600 text-center mt-2';
+                } else if (files.some(f => f.status === 'unknown') && !hasPending) {
+                    statusText.textContent = '部分结果未确认，请查看转换记录';
+                    statusText.className = 'text-xs text-orange-600 text-center mt-2';
+                } else if (failedCount > 0 && !hasPending) {
+                    statusText.textContent = `${failedCount} 个文件失败，请检查原因后重新排队`;
+                    statusText.className = 'text-xs text-red-600 text-center mt-2';
                 } else if (cancelledCount > 0) {
                     statusText.textContent = `转换已终止：已取消 ${cancelledCount} 个文件`;
                     statusText.className = 'text-xs text-gray-600 text-center mt-2';
                 } else if (hasPending) {
-                    statusText.textContent = `已添加 ${files.length} 个文件，点击开始转换`;
+                    statusText.textContent = `待转换 ${pendingCount} 个文件，点击开始转换`;
                     statusText.className = 'text-xs text-slate-600 text-center mt-2';
                 } else {
                     statusText.textContent = '所有文件已处理完成';
                     statusText.className = 'text-xs text-green-600 text-center mt-2';
                 }
 
+                if (inputDirectory && isConverting) {
+                    fileList.innerHTML = '<div class="p-4 text-sm text-slate-600">正在处理所选目录，进度按实际转换结果更新。</div>';
+                    return;
+                }
                 fileList.innerHTML = files.map((file, index) => {
                     const statusColors = {
                         pending: 'bg-slate-50 border-slate-200',
-                        processing: 'bg-blue-50 border-blue-200',
+                        processing: 'bg-red-50 border-red-200',
                         completed: 'bg-green-50 border-green-200',
                         failed: 'bg-red-50 border-red-200',
                         cancelled: 'bg-orange-50 border-orange-200'
@@ -3439,6 +3526,7 @@ function renderQc() {
                         processing: '转换中',
                         completed: '转换完成',
                         failed: '转换失败',
+                        unknown: '结果未确认',
                         cancelled: '已取消'
                     };
                     const statusText = statusTexts[file.status] || '未知';
@@ -3450,6 +3538,7 @@ function renderQc() {
                         </div>
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-medium text-slate-900 truncate" title="${qcEsc(file.name)}">${qcEsc(file.name)}</p>
+                            ${file.status === 'failed' ? `<p class="text-xs text-red-600 break-all mt-1">${qcEsc(file.error || '请查看错误报告')}</p>` : ''}
                             <p class="text-xs text-slate-400 truncate mt-0.5" title="${qcEsc(file.path || '')}">${qcEsc(file.path || file.name)}</p>
                             <div class="flex items-center gap-3 mt-0.5">
                                 <p class="text-xs text-slate-500">${formatFileSize(file.size)}</p>
@@ -3458,7 +3547,7 @@ function renderQc() {
                         </div>
                         <div class="flex items-center gap-1">
                             ${getStatusIcon(file.status)}
-                            <button onclick="removeFile(${index})" class="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all" ${file.status === 'processing' ? 'disabled' : ''} title="移除">
+                            <button onclick="removeFile(${index})" class="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all" ${isConverting || inputDirectory ? 'disabled hidden' : ''} title="移除" aria-label="移除文件">
                                 <span class="material-symbols-outlined text-sm">close</span>
                             </button>
                         </div>
@@ -3470,18 +3559,6 @@ function renderQc() {
             }
         }
 
-        // 总进度条统一更新函数（防倒退：进度只增不减）
-        // ==================== 进度曲线工具函数 ====================
-        // 基于已过去秒数，用指数衰减曲线生成 [startPct, 95] 区间内的模拟进度
-        // 特性：前几秒快速推进（体感真实），越接近 95% 越慢
-        function simProgress(elapsedSeconds, startPct, halfLifeSec) {
-            // 双曲线：progress = startPct + (95-startPct) * (1 - e^(-elapsed/halfLife))
-            const hl = halfLifeSec || 15; // 半衰期（秒）：此时进度走到 startPct+(95-startPct)*0.63
-            const p = startPct + (95 - startPct) * (1 - Math.exp(-elapsedSeconds / hl));
-            return Math.min(Math.round(p), 94); // 最高 94，留给完成信号跳到 100
-        }
-
-        // 从 files 数组计算加权总进度（将 processing 文件的模拟进度也计入）
         function calcWeightedOverallProgress() {
             if (files.length === 0) return 0;
             const total = files.length;
@@ -3489,7 +3566,7 @@ function renderQc() {
             files.forEach(f => {
                 if (f.status === 'completed') weightedSum += 100;
                 else if (f.status === 'failed' || f.status === 'cancelled') weightedSum += 100;
-                else if (f.status === 'processing') weightedSum += (f.progress || 10);
+                else if (f.status === 'processing') weightedSum += (f.progress || 0);
                 // pending = 0
             });
             return Math.round(weightedSum / total);
@@ -3512,7 +3589,7 @@ function renderQc() {
                     : Math.round((completedCount + failedCount) / totalCount * 100);
                 // 【防倒退】进度只允许递增，避免网络抖动导致进度回退
                 const prevProgress = parseInt(overallProgressBar.style.width) || 0;
-                const progress = Math.max(prevProgress, rawProgress);
+                const progress = Math.max(prevProgress, processingCount || pendingCount ? Math.min(99, rawProgress) : rawProgress);
                 overallProgressBar.style.width = `${progress}%`;
                 overallProgressText.textContent = `${progress}%`;
 
@@ -3534,9 +3611,12 @@ function renderQc() {
         }
 
         // 更新总进度条（从前端 files 数组状态计算，用于文件上传模式）
-        // 使用加权进度：将 processing 文件的模拟进度也计入，消除完成时进度大跳的感觉
         function updateOverallProgress() {
             const totalCount = files.length;
+            if (!isConverting && files.some(f => f.status === 'unknown' || f.status === 'cancelled')) {
+                document.getElementById('overallProgressSection').classList.add('hidden');
+                return;
+            }
             if (totalCount === 0) {
                 _updateOverallProgressUI(0, 0, 0, 0);
                 return;
@@ -3544,7 +3624,6 @@ function renderQc() {
             const completedCount = files.filter(f => f.status === 'completed').length;
             const failedCount = files.filter(f => f.status === 'failed').length;
             const processingCount = files.filter(f => f.status === 'processing').length;
-            // 用加权总进度驱动进度条，让 processing 文件的模拟值也体现出来
             const weightedProgress = calcWeightedOverallProgress();
             _updateOverallProgressUI(totalCount, completedCount, failedCount, processingCount, weightedProgress);
         }
@@ -3569,7 +3648,7 @@ function renderQc() {
         function getStatusIcon(status) {
             switch (status) {
                 case 'pending': return '';
-                case 'processing': return '<span class="material-symbols-outlined text-sm text-blue-500 animate-spin">progress_activity</span>';
+                case 'processing': return '<span class="material-symbols-outlined text-sm text-primary animate-spin">progress_activity</span>';
                 case 'completed': return '<span class="material-symbols-outlined text-sm text-green-500">check_circle</span>';
                 case 'failed': return '<span class="material-symbols-outlined text-sm text-red-500">error</span>';
                 case 'cancelled': return '<span class="material-symbols-outlined text-sm text-orange-500">cancel</span>';
@@ -3581,7 +3660,7 @@ function renderQc() {
         function getStatusTextColor(status) {
             switch (status) {
                 case 'pending': return 'text-slate-400';
-                case 'processing': return 'text-blue-600';
+                case 'processing': return 'text-primary';
                 case 'completed': return 'text-green-600';
                 case 'failed': return 'text-red-600';
                 case 'cancelled': return 'text-orange-600';
@@ -3598,7 +3677,7 @@ function renderQc() {
 
         // 移除文件
         function removeFile(index) {
-            if (files[index].status === 'processing') return;
+            if (isConverting || inputDirectory || !files[index]) return;
             const fileName = files[index].name;
             files.splice(index, 1);
             updateFileList();
@@ -3619,13 +3698,13 @@ function renderQc() {
 
             let msg;
             if (hasInputDir) {
-                msg = '确定要清空输入目录和所有文件吗？';
+                msg = '从列表移除输入目录和文件？不会删除磁盘上的文件。';
             } else {
                 const pendingCount = clearableFiles.filter(f => f.status === 'pending').length;
                 if (pendingCount === clearableFiles.length) {
-                    msg = `确定要清空这 ${pendingCount} 个待处理文件吗？`;
+                    msg = `移除这 ${pendingCount} 个待处理项？原文件会保留。`;
                 } else {
-                    msg = `确定要清空这 ${clearableFiles.length} 个文件吗？`;
+                    msg = `清空这 ${clearableFiles.length} 条记录？原文件和输出文件都会保留。`;
                 }
             }
 
@@ -3665,7 +3744,7 @@ function renderQc() {
                 // 提示用户当前为目录模式
                 Toast.info('已选择输入目录模式，将直接转换目录中的文件', 3000);
                 statusText.textContent = `已选择输入目录: ${dir.split(/[\\/]/).pop()}，点击开始转换`;
-                statusText.className = 'text-xs text-blue-600 text-center mt-2';
+                statusText.className = 'text-xs text-slate-600 text-center mt-2';
                 // 异步扫描目录显示文件列表（仅用于展示）
                 await scanDirectory(dir);
             }
@@ -3684,10 +3763,6 @@ function renderQc() {
             const dir = await window.electronAPI.selectOutputDir();
             if (dir) {
                 outputPath.value = dir;
-                // 保存最后使用的输出目录
-                if (window.electronAPI.setUserData) {
-                    await window.electronAPI.setUserData({ lastOutputPath: dir });
-                }
                 // 更新按钮状态
                 updateFileList();
             }
@@ -3699,7 +3774,7 @@ function renderQc() {
                 showNotification('正在扫描目录...', 'info');
                 console.log('开始扫描目录:', dir);
                 const result = await window.electronAPI.scanDirectory(dir);
-                console.log('扫描目录结果:', result);
+                if (inputDirectory !== dir || isConverting) return;
 
                 if (result && result.success && result.files) {
                     console.log('扫描到的原始文件数:', result.files.length);
@@ -3731,6 +3806,7 @@ function renderQc() {
                     updateFileList();
                 }
             } catch (error) {
+                if (inputDirectory !== dir || isConverting) return;
                 console.error('扫描目录异常:', error);
                 showNotification('扫描目录失败: ' + error.message, 'error');
                 files = [];
@@ -3764,21 +3840,28 @@ function renderQc() {
                     if (!success) errorMsg = data.msg || '终止失败';
                 } else {
                     // 文件上传模式：调用 cancel-records API，传递处理中文件的记录ID
-                    const processingFiles = files.filter(f => f.status === 'processing' && f.taskId);
-                    if (processingFiles.length > 0) {
-                        const ids = processingFiles.map(f => f.taskId).join(',');
-                        const response = await fetch(`${API_BASE}/api/pdf/cancel-records?ids=${encodeURIComponent(ids)}`, {
-                            method: 'POST'
-                        });
-                        const data = await response.json();
-                        success = data.code === 0 || data.code === 200;
-                        if (!success) errorMsg = data.msg || '终止失败';
-                    } else {
-                        success = true; // 没有处理中的文件，视为已取消
+                    const processingFiles = files.filter(f => f.status === 'processing' && f.taskId != null);
+                    // 暂停后续提交，分批取消，避免大队列超出 URL 长度限制。
+                    cancellingUpload = (async () => {
+                        for (let i = 0; i < processingFiles.length; i += 200) {
+                            const ids = processingFiles.slice(i, i + 200).map(f => f.taskId).join(',');
+                            const response = await fetch(`${API_BASE}/api/pdf/cancel-records?ids=${encodeURIComponent(ids)}`, {
+                                method: 'POST', signal: AbortSignal.timeout(15000)
+                            });
+                            const data = await response.json();
+                            if (data.code !== 0 && data.code !== 200) throw new Error(data.msg || '终止失败');
+                        }
+                    })();
+                    try {
+                        await cancellingUpload;
+                        success = true;
+                    } finally {
+                        cancellingUpload = null;
                     }
                 }
 
                 if (success) {
+                    conversionRun++;
                     showNotification('已终止转换', 'warning');
                     statusText.textContent = '转换已终止';
                     // Reset status text style
@@ -3849,7 +3932,11 @@ function renderQc() {
             const pdfModes = document.getElementById('pdfOutputModes');
             const outputMode = getSelectedOutputMode();
             const outputDir = outputPath.value;
-            const folderCreateRule = document.getElementById('folderCreateRule').value;
+            if (!outputDir) return showNotification('请选择保存位置', 'warning');
+            if (inputDirectory && inputDirectory.toLowerCase() === outputDir.toLowerCase()) {
+                return showNotification('请将结果保存到其他目录，避免覆盖原文件', 'warning');
+            }
+            const folderCreateRule = selectedFolderRule();
 
             // 规则3验证：必须使用输入目录模式
             if (folderCreateRule === '3' && !inputDirectory) {
@@ -3908,7 +3995,13 @@ function renderQc() {
             if (folderCreateRule === '0' && !inputDirectory) {
                 const pendingFiles = files.filter(f => f.status === 'pending');
                 const fileNames = pendingFiles.map(f => f.name.replace(/\.[^/.]+$/, '')); // 去掉扩展名
-                const duplicates = fileNames.filter((item, index) => fileNames.indexOf(item) !== index);
+                const seen = new Set();
+                const duplicates = fileNames.filter(name => {
+                    const key = name.toLowerCase();
+                    if (seen.has(key)) return true;
+                    seen.add(key);
+                    return false;
+                });
                 if (duplicates.length > 0) {
                     const uniqueDuplicates = [...new Set(duplicates)];
                     showNotification(`规则0（不创建文件夹）下，以下文件名重复会导致输出覆盖：${uniqueDuplicates.join(', ')}。请删除重复文件或选择其他文件夹规则`, 'error', 8000);
@@ -3932,11 +4025,13 @@ function renderQc() {
         });
 
         // 输入目录模式转换
-        let _dirModeStartedAt = null; // 目录模式开始时间戳（纯目录场景曲线基准）
+
 
         async function convertDirectoryMode(inputDir, outputDir, outputMode) {
-            _dirModeStartedAt = null; // 重置
+            const run = ++conversionRun;
             isConverting = true;
+            updateFileList();
+            document.getElementById('overallProgressBar').style.width = '0%';
             // showConvertingOverlay(); // 显示遮罩层（已禁用）
             startConvertBtn.disabled = true;
             startConvertBtn.innerHTML = `
@@ -3944,6 +4039,7 @@ function renderQc() {
                 <span>转换中...</span>
             `;
             // 显示终止按钮
+            cancelConvertBtn.disabled = true;
             cancelConvertBtn.classList.remove('hidden');
             statusText.textContent = '正在提交目录转换任务...';
             updateConvertingStatus('正在提交目录转换任务...');
@@ -3958,8 +4054,8 @@ function renderQc() {
                 formData.append('outputMode', outputMode);
 
                 // 添加文件名前缀和后缀
-                const filenamePrefix = document.getElementById('filenamePrefix').value.trim();
-                const filenameSuffix = document.getElementById('filenameSuffix').value.trim();
+                const filenamePrefix = ['1', '2'].includes(selectedFolderRule()) ? document.getElementById('filenamePrefix').value.trim() : '';
+                const filenameSuffix = ['1', '2'].includes(selectedFolderRule()) ? document.getElementById('filenameSuffix').value.trim() : '';
                 if (filenamePrefix) {
                     formData.append('filenamePrefix', filenamePrefix);
                 }
@@ -3978,11 +4074,11 @@ function renderQc() {
                 // }
 
                 // 添加文件夹创建规则（需求6）
-                const folderCreateRule = document.getElementById('folderCreateRule').value;
+                const folderCreateRule = selectedFolderRule();
                 formData.append('folderCreateRule', folderCreateRule);
 
                 // 添加PDF命名来源（需求7）
-                const pdfNameSource = document.querySelector('input[name="pdf_name_source"]:checked').value;
+                const pdfNameSource = ['1', '2'].includes(folderCreateRule) ? document.querySelector('input[name="pdf_name_source"]:checked').value : '2';
                 formData.append('pdfNameSource', pdfNameSource);
 
                 // 添加拆分设置
@@ -4023,376 +4119,72 @@ function renderQc() {
 
                 if (data.code === 0 || data.code === 200) {
                     const fileCount = data.data?.fileCount || 0;
+                    document.getElementById('fileCount').textContent = fileCount;
                     showNotification(`已开始处理 ${fileCount} 个文件`, 'success');
                     statusText.textContent = `正在处理 ${fileCount} 个文件...`;
 
-                    // 【修复】双层/单层模式：保持pending状态，由轮询根据后端状态更新
-                    // 合并模式：设为processing显示整体进度
-                    if (isMergeMode) {
-                        files.forEach(f => {
-                            if (f.status === 'pending') {
-                                f.status = 'processing';
-                                f.progress = 10;
-                            }
-                        });
-                        updateFileList();
-                    }
-                    // 非合并模式：保持pending状态，让轮询逐个更新
-
-                    // 启动日志轮询
+                    cancelConvertBtn.disabled = false;
+                    const id = data.data?.taskId;
+                    if (!id) throw new Error('未收到任务编号，请检查转换记录');
+                    if (conversionRun !== run) return;
                     startLogPolling();
-
-                    // 【修复】获取当前最大记录ID，用于过滤本次转换的记录
-                    let maxRecordIdBefore = 0;
-                    try {
-                        const initialResponse = await fetch(`${API_BASE}/api/pdf/records?page=1&size=1`);
-                        const initialData = await initialResponse.json();
-                        const initialRecords = initialData.rows || initialData.data || [];
-                        if (initialRecords.length > 0) {
-                            maxRecordIdBefore = Math.max(...initialRecords.map(r => r.id || 0));
-                        }
-                    } catch (e) {
-                        console.warn('获取初始记录ID失败:', e);
-                    }
-                    console.log('本次转换前的最大记录ID:', maxRecordIdBefore);
-
-                    // 【修复】保存当前文件的文件名列表，用于更准确的匹配
-                    const currentFileNames = files.map(f => f.name);
-                    console.log('当前文件列表:', currentFileNames);
-
-                    // 轮询检查转换状态（间隔 1s，更顺滑的进度动画）
-                    let checkCount = 0;
-                    const maxChecks = 1800; // 最多检查 30 分钟 (1800 * 1s)
-                    const totalFiles = files.length;
-
-                    checkInterval = setInterval(async () => {
-                        if (!isConverting) return;
-                        checkCount++;
-
+                    const unit = isMergeMode ? '组' : '个文件';
+                    let polling = false;
+                    const poll = async () => {
+                        if (polling || !isConverting || conversionRun !== run) return;
+                        polling = true;
                         try {
-                            const response = await fetch(`${API_BASE}/api/pdf/records?page=1&size=100`);
-                            const data = await response.json();
-                            if (!isConverting) return;
-                            const records = data.rows || data.data || [];
-
-                            // 【修复】排除合并记录（MERGE-PDF），只统计实际文件转换记录
-                            // 【修复】通过文件名匹配当前目录的文件
-                            const inputPathPrefix = inputDir.replace(/\\/g, '/');
-
-                            // 获取当前要转换的文件名列表
-                            const targetFileNames = files.map(f => f.name);
-
-                            // 【修复】合并模式：查找 MERGE-PDF 或 MERGE-OFD 类型的记录
-                            let mergeRecord = null;
-                            let mergeCompleted = false;
-                            let mergeFailed = false;
-
-                            if (isMergeMode) {
-                                // 合并模式下，查找本次转换创建的合并记录
-                                const mergeType = outputMode === 'merge' ? 'MERGE-PDF' : 'MERGE-OFD';
-                                const newRecords = records.filter(r => {
-                                    if ((r.id || 0) <= maxRecordIdBefore) return false; // 排除历史合并记录
-                                    if (r.convertType !== mergeType) return false;
-                                    // 路径必须以当前输入目录开头
-                                    const recordPath = r.sourceFilePath ? r.sourceFilePath.replace(/\\/g, '/') : '';
-                                    return recordPath.startsWith(inputPathPrefix);
-                                });
-                                // 找到最新的合并记录（ID最大的）
-                                if (newRecords.length > 0) {
-                                    mergeRecord = newRecords.reduce((max, r) => r.id > max.id ? r : max, newRecords[0]);
-                                    mergeCompleted = mergeRecord.status === '2';
-                                    mergeFailed = mergeRecord.status === '3';
-                                    console.log('合并记录:', {
-                                        id: mergeRecord.id,
-                                        status: mergeRecord.status,
-                                        completed: mergeCompleted,
-                                        failed: mergeFailed
-                                    });
-                                }
+                            const response = await fetch(`${API_BASE}/api/pdf/directory-status/${encodeURIComponent(id)}`,
+                                {signal: AbortSignal.timeout(15000)});
+                            const result = await response.json();
+                            if (!isConverting || conversionRun !== run) return;
+                            const task = result.data;
+                            if (!response.ok) throw new Error('查询失败');
+                            if (task && ['RUNNING', 'QUEUED', 'PAUSED'].includes(task.status)) {
+                                const label = {RUNNING: isMergeMode ? '合并中' : '转换中', QUEUED: '排队中', PAUSED: '已暂停，可在任务中心继续'}[task.status];
+                                statusText.textContent = `${label} · 已处理 ${task.success + task.failed}/${task.total} ${unit}`;
+                                updateOverallProgressFromRecords(task.total, task.success, task.failed, task.running || 0);
+                                return;
                             }
-
-                            // 【修复】只匹配当前输入目录下，且文件名在目标列表中的记录，且排除历史转换记录
-                            let relatedRecords = records.filter(r => {
-                                if ((r.id || 0) <= maxRecordIdBefore) return false; // 排除历史转换记录
-                                // 排除合并记录（包括PDF和OFD）
-                                if (r.convertType === 'MERGE-PDF' || r.convertType === 'MERGE-OFD') return false;
-                                // 路径必须以当前输入目录开头
-                                const recordPath = r.sourceFilePath ? r.sourceFilePath.replace(/\\/g, '/') : '';
-                                if (!recordPath.startsWith(inputPathPrefix)) return false;
-                                // 【修复】目录模式：不通过文件名过滤，因为files数组为空
-                                // 文件上传模式：通过文件名过滤
-                                if (files.length === 0) {
-                                    return true; // 目录模式：只过滤路径
-                                } else {
-                                    return targetFileNames.includes(r.sourceFileName); // 上传模式：过滤路径+文件名
-                                }
-                            });
-
-                            console.log('记录过滤:', {
-                                targetFileNames,
-                                allPathMatched: records.filter(r => {
-                                    const recordPath = r.sourceFilePath ? r.sourceFilePath.replace(/\\/g, '/') : '';
-                                    return recordPath.startsWith(inputPathPrefix);
-                                }).map(r => ({ name: r.sourceFileName, path: r.sourceFilePath, id: r.id })),
-                                afterFilter: relatedRecords.map(r => ({ name: r.sourceFileName, status: r.status, id: r.id }))
-                            });
-
-                            // 检查是否还有处理中的文件
-                            const processingCount = relatedRecords.filter(r => r.status === '1').length;
-                            const completedCount = relatedRecords.filter(r => r.status === '2').length;
-                            const failedCount = relatedRecords.filter(r => r.status === '3').length;
-
-                            // 更新进度
-                            const totalRelated = relatedRecords.length;
-                            let overallProgress = 10; // 初始进度
-
-                            // 调试日志
-                            console.log('目录模式轮询:', {
-                                totalRelated,
-                                processingCount,
-                                completedCount,
-                                failedCount,
-                                totalFiles
-                            });
-
-                            // 【优化】双层/单层模式：为每个文件单独更新进度
-                            if (outputMode !== 'merge') {
-                                // 非合并模式：逐个更新每个文件的进度
-                                console.log('更新文件状态:', {
-                                    relatedRecords: relatedRecords.map(r => ({ name: r.sourceFileName, status: r.status })),
-                                    filesBefore: files.map(f => ({ name: f.name, status: f.status }))
-                                });
-
-                                relatedRecords.forEach(r => {
-                                    // 找到对应的文件（通过文件名匹配）
-                                    const file = files.find(f => f.name === r.sourceFileName);
-                                    if (file) {
-                                        console.log(`更新文件 ${file.name}: status=${r.status}`);
-                                        if (r.status === '2') {
-                                            // 已完成
-                                            file.status = 'completed';
-                                            file.progress = 100;
-                                            file.startedAt = null;
-                                        } else if (r.status === '3') {
-                                            // 失败
-                                            file.status = 'failed';
-                                            file.progress = 0;
-                                            file.startedAt = null;
-                                        } else if (r.status === '1') {
-                                            // 处理中
-                                            file.status = 'processing';
-                                            // 记录开始时间（首次进入 processing 才记录）
-                                            if (!file.startedAt) file.startedAt = Date.now();
-                                            if (r.progress && r.progress > 0) {
-                                                // 后端有真实进度时直接使用
-                                                file.progress = r.progress;
-                                            } else {
-                                                // 指数衰减曲线模拟：基于真实耗时，前快后慢
-                                                // 半衰期 12s：12秒时进度约 43%，30s 约 85%，无限趋近 94%
-                                                const elapsed = (Date.now() - file.startedAt) / 1000;
-                                                file.progress = simProgress(elapsed, 10, 12);
-                                            }
-                                        }
-                                    }
-                                });
-
-                                // 对于还没有找到记录的文件，设为等待状态
-                                files.forEach(f => {
-                                    // 只有不在 relatedRecords 中的文件才设为 pending
-                                    const hasRecord = relatedRecords.some(r => r.sourceFileName === f.name);
-                                    if (!hasRecord) {
-                                        console.log(`文件 ${f.name} 无记录，设为 pending`);
-                                        f.status = 'pending';
-                                        f.progress = 0;
-                                    }
-                                });
-
-                                console.log('更新后文件状态:', files.map(f => ({ name: f.name, status: f.status })));
-                            } else {
-                                // 合并模式：以子文件完成比例为基础，叠加指数曲线补足感官
-                                files.forEach(f => {
-                                    if (f.status === 'processing') {
-                                        if (!f.startedAt) f.startedAt = Date.now();
-                                        const elapsed = (Date.now() - f.startedAt) / 1000;
-                                        if (totalRelated > 0) {
-                                            // 真实子进度：已处理占比映射到 10-85%
-                                            const realBase = 10 + Math.round(((completedCount + failedCount) / totalRelated) * 75);
-                                            // 曲线补充：在 realBase 基础上再用曲线向 95 趋近
-                                            const curved = simProgress(elapsed, realBase, 20);
-                                            f.progress = Math.max(f.progress || 0, curved);
-                                        } else {
-                                            // 尚未有记录时纯曲线模拟
-                                            f.progress = simProgress(elapsed, 10, 20);
-                                        }
-                                    }
-                                });
-                            }
+                            clearInterval(checkInterval);
+                            checkInterval = null;
+                            stopLogPolling();
+                            isConverting = false;
+                            cancelConvertBtn.classList.add('hidden');
+                            startConvertBtn.innerHTML = '<span class="material-symbols-outlined text-sm">play_arrow</span> 开始转换';
+                            files = [];
+                            inputDirectory = null;
+                            inputPath.value = '';
                             updateFileList();
-                            // 目录模式（files数组为空）：直接用后端记录数更新总进度条
-                            // 同时用曲线模拟 processing 文件的子进度，让进度不卡顿
-                            if (files.length === 0 && totalRelated > 0) {
-                                // 为纯目录模式模拟 processing 加权进度
-                                let dirWeighted = 0;
-                                if (totalRelated > 0) {
-                                    const now = Date.now();
-                                    if (!_dirModeStartedAt) _dirModeStartedAt = now;
-                                    const elapsed = (now - _dirModeStartedAt) / 1000;
-                                    const doneRatio = (completedCount + failedCount) / totalRelated;
-                                    // 已完成部分精确，processing 部分用曲线估算
-                                    const processingProgress = processingCount > 0 ? simProgress(elapsed, 10, 15) : 0;
-                                    dirWeighted = Math.round(
-                                        (completedCount * 100 + failedCount * 100 + processingCount * processingProgress) / totalRelated
-                                    );
-                                }
-                                _updateOverallProgressUI(totalRelated, completedCount, failedCount, processingCount, dirWeighted || undefined);
-                            }
-                            // 【修复】合并模式显示合并进度，非合并模式显示文件进度
-                            if (isMergeMode) {
-                                const formatName = outputMode === 'merge' ? 'PDF' : 'OFD';
-                                statusText.textContent = `处理中：合并${formatName}中...`;
-                                updateConvertingStatus(`正在合并${formatName}...`);
-                            } else {
-                                // 【修复】目录模式：使用totalRelated而不是totalFiles（因为files数组为空）
-                                const displayTotal = files.length > 0 ? files.length : totalRelated;
-                                statusText.textContent = `处理中：完成 ${completedCount}/${displayTotal}`;
-                                updateConvertingStatus(`已完成 ${completedCount}/${displayTotal}`);
-                            }
-
-                            // 检查是否全部完成
-                            // 【修复】合并模式：检查合并记录是否完成
-                            let isCompleted = false;
-                            if (isMergeMode) {
-                                // 合并模式：检查合并记录是否完成或失败
-                                isCompleted = mergeCompleted || mergeFailed || checkCount >= maxChecks;
-                            } else {
-                                // 非合并模式：检查所有文件是否处理完成
-                                isCompleted = (processingCount === 0 && totalRelated > 0) || checkCount >= maxChecks;
-                            }
-
-                            if (isCompleted) {
-                                clearInterval(checkInterval);
-                                checkInterval = null;
-
-                                // 延迟停止日志轮询，确保最后一批日志被获取到
-                                setTimeout(() => {
-                                    stopLogPolling();
-                                }, 3000);
-
-                                // 【修复】从文件实际状态统计成功/失败数量（更准确）
-                                // 【修复】目录模式：使用记录计数；文件上传模式：使用files数组
-                                let actualCompleted, actualFailed, actualPending, actualProcessing;
-                                if (files.length === 0) {
-                                    // 目录模式：使用记录计数
-                                    actualCompleted = completedCount;
-                                    actualFailed = failedCount;
-                                    actualProcessing = processingCount;
-                                    actualPending = totalRelated - completedCount - failedCount - processingCount;
-                                } else {
-                                    // 文件上传模式：使用files数组
-                                    actualCompleted = files.filter(f => f.status === 'completed').length;
-                                    actualFailed = files.filter(f => f.status === 'failed').length;
-                                    actualPending = files.filter(f => f.status === 'pending').length;
-                                    actualProcessing = files.filter(f => f.status === 'processing').length;
-                                }
-
-                                console.log('转换完成统计:', {
-                                    fromRecords: { completed: completedCount, failed: failedCount, total: totalRelated },
-                                    fromFiles: { completed: actualCompleted, failed: actualFailed, pending: actualPending, processing: actualProcessing, total: files.length > 0 ? files.length : totalRelated },
-                                    relatedRecords: relatedRecords.map(r => ({ id: r.id, name: r.sourceFileName, status: r.status })),
-                                    filesStatus: files.length > 0 ? files.map(f => ({ name: f.name, status: f.status })) : 'empty (directory mode)'
-                                });
-
-                                // 【修复】如果有文件仍然是 pending 或 processing 状态，强制设为 completed
-                                // 因为后端已经报告全部完成（仅文件上传模式）
-                                if (outputMode !== 'merge' && files.length > 0 && (actualPending > 0 || actualProcessing > 0)) {
-                                    console.warn('后端报告全部完成，但前端有文件未标记完成，强制更新');
-                                    files.forEach(f => {
-                                        if (f.status === 'pending' || f.status === 'processing') {
-                                            f.status = 'completed';
-                                            f.progress = 100;
-                                        }
-                                    });
-                                    updateFileList();
-                                }
-
-                                // 【修复】目录模式：确保总进度显示100%
-                                if (files.length === 0 && totalRelated > 0) {
-                                    updateOverallProgressFromRecords(totalRelated, totalRelated - failedCount, failedCount, 0);
-                                }
-
-                                // 先更新进度到100%（仅文件上传模式）
-                                if (files.length > 0) {
-                                    files.forEach(f => {
-                                        if (f.status === 'processing') {
-                                            f.status = 'completed';
-                                            f.progress = 100;
-                                        }
-                                    });
-                                    updateFileList();
-                                }
-
-                                // 延迟清空列表，让用户看到100%完成状态
-                                setTimeout(() => {
-                                    isConverting = false;
-                                    // hideConvertingOverlay(); // 隐藏遮罩层（已禁用）
-                                    startConvertBtn.disabled = true;
-                                    startConvertBtn.innerHTML = `
-                                        <span class="material-symbols-outlined text-sm">play_arrow</span>
-                                        <span>开始转换</span>
-                                    `;
-                                    // 隐藏终止按钮
-                                    cancelConvertBtn.classList.add('hidden');
-
-                                    // 清空输入目录和文件列表
-                                    inputDirectory = null;
-                                    inputPath.value = '';
-                                    files = [];
-                                    updateFileList();
-                                    updateRule6Availability();
-                                    statusText.textContent = '  请选择输入目录或上传文件';
-                                }, 2000);
-
-                                // 使用文件实际状态统计
-                                // 【修复】合并模式：只统计合并操作本身成功与否
-                                let finalSuccess, finalFail;
-                                if (isMergeMode) {
-                                    finalSuccess = mergeCompleted ? 1 : 0;
-                                    finalFail = mergeFailed ? 1 : 0;
-                                } else {
-                                    finalSuccess = actualCompleted;
-                                    finalFail = actualFailed;
-                                }
-                                statusText.textContent = `处理完成：成功${finalSuccess}，失败${finalFail}`;
-                                showNotification(`目录转换完成：成功${finalSuccess}，失败${finalFail}`, 'success');
-
-                                // 检查是否有用户主动取消的文件，如果有则不显示错误报告
-                                const cancelledFiles = files.filter(f => f.status === 'cancelled');
-                                if (cancelledFiles.length > 0) {
-                                    // 用户主动终止，不显示错误报告
-                                    clearErrorReport();
-                                } else {
-                                    // 正常完成或失败
-                                    if (finalFail > 0) {
-                                        showErrorReport();
-                                    } else {
-                                        clearErrorReport();
-                                    }
-                                }
-                            }
-                        } catch (err) {
-                            console.error('轮询状态失败:', err);
+                            updateRule6Availability();
+                            const done = task && ['COMPLETED', 'COMPLETED_WITH_FAILURES'].includes(task.status);
+                            const message = done ? `成功 ${task.success} ${unit}，失败 ${task.failed} ${unit}`
+                                : task?.status === 'CANCELLED' ? '转换已取消' : '未确认转换完成，请查看任务中心或转换记录';
+                            statusText.textContent = message;
+                            showNotification(message, done && !task.failed ? 'success' : 'warning');
+                            if (task?.failed || task?.status === 'FAILED') showErrorReport();
+                            else clearErrorReport();
+                        } catch (error) {
+                            if (conversionRun === run && isConverting) statusText.textContent = '暂时无法查询目录进度，正在重试';
+                        } finally {
+                            polling = false;
                         }
-                    }, 1000); // 每1秒检查一次（更顺滑的进度动画）
-
+                    };
+                    checkInterval = setInterval(poll, 1000);
+                    await poll();
                 } else {
                     console.error('后端返回错误:', data);
                     throw new Error(data.msg || `提交失败 (code: ${data.code})`);
                 }
             } catch (error) {
+                if (conversionRun !== run) return;
+                clearAllBtn.disabled = false;
+                cancelConvertBtn.disabled = false;
                 console.error('转换失败详情:', error);
                 const errorMsg = error?.message || '未知错误';
                 showNotification('转换失败: ' + errorMsg, 'error');
                 isConverting = false;
+                updateFileList();
                 hideConvertingOverlay(); // 隐藏遮罩层
                 startConvertBtn.disabled = false;
                 startConvertBtn.innerHTML = `
@@ -4418,216 +4210,120 @@ function renderQc() {
             // 显示终止按钮
             cancelConvertBtn.classList.remove('hidden');
 
-            let successCount = 0;
-            let failCount = 0;
-
-            // 提交所有文件
-            for (let i = 0; i < pendingFiles.length; i++) {
-                const file = pendingFiles[i];
+            const run = ++conversionRun;
+            clearErrorReport();
+            document.getElementById('overallProgressBar').style.width = '0%';
+            const active = () => run === conversionRun && isConverting;
+            const outstanding = new Map();
+            let lastRender = 0;
+            for (const file of pendingFiles) {
+                if (!active()) return;
                 file.status = 'processing';
-                file.progress = 10;
-                updateFileList();
-
-                statusText.textContent = `正在提交 ${i + 1}/${pendingFiles.length}: ${file.name}...`;
-                updateConvertingStatus(`正在提交 ${i + 1}/${pendingFiles.length}: ${file.name}`);
-
-                try {
-                    const result = await uploadAndConvertFile(file, outputMode);
-                    if (result.success) {
-                        file.progress = 50;
-                        file.taskId = result.taskId; // 【修复】保存任务ID用于后续轮询匹配
-                        successCount++;
-                    } else {
-                        file.status = 'failed';
-                        file.error = result.message;
-                        failCount++;
-                    }
-                } catch (error) {
-                    file.status = 'failed';
-                    file.error = error.message;
-                    failCount++;
+                file.progress = 0;
+                if (Date.now() - lastRender >= 150) {
+                    updateFileList();
+                    lastRender = Date.now();
                 }
-
-                updateFileList();
+                statusText.textContent = `正在提交 ${file.name}`;
+                const result = await uploadAndConvertFile(file, outputMode);
+                if (cancellingUpload) await cancellingUpload.catch(() => {});
+                if (!active()) {
+                    // 点击终止时可能还有一个上传请求未返回。
+                    if (result.taskId != null) {
+                        fetch(`${API_BASE}/api/pdf/cancel-records?ids=${encodeURIComponent(result.taskId)}`,
+                            {method: 'POST'}).catch(console.error);
+                    }
+                    return;
+                }
+                if (result.success && result.taskId != null) {
+                    file.taskId = result.taskId;
+                    outstanding.set(String(result.taskId), file);
+                } else {
+                    file.status = 'failed';
+                    file.error = result.message || '未收到任务编号，请核对转换记录';
+                }
             }
-
-            // 过滤掉失败的文件
-            files = files.filter(f => f.status !== 'failed');
             updateFileList();
 
-            const processingCount = files.filter(f => f.status === 'processing').length;
-            if (processingCount === 0) {
-                // 所有文件都失败了
+            function finish() {
+                if (checkInterval) clearInterval(checkInterval);
+                checkInterval = null;
                 isConverting = false;
-                hideConvertingOverlay(); // 隐藏遮罩层
-                startConvertBtn.disabled = false;
-                startConvertBtn.innerHTML = `
-                    <span class="material-symbols-outlined text-sm">play_arrow</span>
-                    <span>开始转换</span>
-                `;
-                // 隐藏终止按钮
+                startConvertBtn.innerHTML = '<span class="material-symbols-outlined text-sm">play_arrow</span> 开始转换';
                 cancelConvertBtn.classList.add('hidden');
-                statusText.textContent = `全部失败：${failCount} 个文件`;
-                showNotification(`全部失败：${failCount} 个文件`, 'error');
-
-                // 检查是否有用户主动取消的文件，如果有则不显示错误报告
-                const cancelledFiles = files.filter(f => f.status === 'cancelled');
-                if (cancelledFiles.length > 0) {
-                    // 用户主动终止，不显示错误报告
-                    clearErrorReport();
-                } else {
-                    // 所有文件都真正失败了，显示错误报告
-                    showErrorReport();
-                }
-                return;
+                updateFileList();
+                const count = state => pendingFiles.filter(f => f.status === state).length;
+                const failed = count('failed');
+                const cancelled = count('cancelled');
+                const unknown = count('unknown');
+                const message = `成功 ${count('completed')}，失败 ${failed}，取消 ${cancelled}` +
+                    (unknown ? `，${unknown} 个结果未确认，请查看转换记录` : '');
+                statusText.textContent = message;
+                showNotification(message, failed || cancelled || unknown ? 'warning' : 'success');
+                // 失败原因已逐条显示，避免把历史错误混入当前批次。
+                clearErrorReport();
             }
 
-            statusText.textContent = `已提交 ${processingCount} 个文件到后台处理中...`;
-            showNotification(`已提交 ${processingCount} 个文件，正在后台处理`, 'info');
-
-            // 等待后端处理完成（间隔 1s，更顺滑的进度动画）
-            let checkCount = 0;
-            const maxChecks = 1800; // 最多检查 30 分钟 (1800 * 1s)
-            const processingFiles = files.filter(f => f.status === 'processing');
-            const totalFiles = processingFiles.length;
-            // 记录轮询开始时间，供曲线模拟使用
-            const uploadPollStartedAt = Date.now();
-            // 【修复】收集所有任务ID，用于精确匹配后端记录
-            const taskIds = processingFiles.map(f => f.taskId).filter(id => id);
-            console.log('上传模式 - 任务ID列表:', taskIds);
-
-            checkInterval = setInterval(async () => {
-                if (!isConverting) return;
-                checkCount++;
-
+            if (!outstanding.size) return finish();
+            let polling = false;
+            let stalled = 0;
+            const missing = new Map();
+            async function poll() {
+                if (!active() || polling || cancellingUpload) return;
+                polling = true;
+                const before = outstanding.size;
                 try {
-                    // 获取最新记录，检查是否还有处理中的
-                    const response = await fetch(`${API_BASE}/api/pdf/records?page=1&size=100`);
-                    const data = await response.json();
-                    if (!isConverting) return;
-                    const records = data.rows || data.data || [];
-
-                    // 【修复】使用任务ID精确匹配记录，不再依赖文件名
-                    const relatedRecords = records.filter(r => taskIds.includes(r.id));
-
-                    // 查找与当前文件相关的记录状态
-                    const processingRecords = relatedRecords.filter(r => r.status === '1');
-                    const completedRecords = relatedRecords.filter(r => r.status === '2');
-                    const failedRecords = relatedRecords.filter(r => r.status === '3');
-                    const hasProcessing = processingRecords.length > 0;
-
-                    console.log('轮询状态:', {
-                        related: relatedRecords.length,
-                        processing: processingRecords.length,
-                        completed: completedRecords.length,
-                        failed: failedRecords.length,
-                        totalFiles: totalFiles,
-                        taskIds: taskIds,
-                        foundIds: relatedRecords.map(r => r.id)
-                    });
-
-                    // 更新进度（50% → 95%）
-                    const totalRelated = completedRecords.length + failedRecords.length + processingRecords.length;
-                    {
-                        const elapsedSec = (Date.now() - uploadPollStartedAt) / 1000;
-                        const denominator = Math.max(totalFiles, totalRelated || 1);
-                        // 已完成/失败文件：精确比例；processing 文件：用曲线补足感官
-                        const doneRatio = (completedRecords.length + failedRecords.length) / denominator;
-                        // 曲线从 50% 基础出发（已经提交完成），向 95% 指数趋近
-                        const curvedBase = simProgress(elapsedSec, 50, 18); // 半衰期 18s
-                        // 真实进度 = max(基于完成比例的精确值, 曲线模拟值)
-                        const realProgress = Math.round(50 + doneRatio * 45);
-                        const blendedProgress = Math.max(realProgress, Math.min(curvedBase, 94));
-
-                        // 逐个文件更新进度：已完成的用精确值，processing 中的用混合值
-                        files.forEach(f => {
-                            if (f.status === 'processing') {
-                                // 优先用该文件自己的开始时间做曲线
-                                if (!f.startedAt) f.startedAt = uploadPollStartedAt;
-                                const fElapsed = (Date.now() - f.startedAt) / 1000;
-                                const fCurved = simProgress(fElapsed, 50, 18);
-                                f.progress = Math.max(f.progress || 50, Math.min(fCurved, 94));
-                            }
+                    const ids = [...outstanding.values()].map(f => f.taskId);
+                    for (let i = 0; i < ids.length; i += 500) {
+                        const response = await fetch(`${API_BASE}/api/pdf/record-statuses`, {
+                            method: 'POST', headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify(ids.slice(i, i + 500)), signal: AbortSignal.timeout(15000)
                         });
-                        // 更新已完成文件的状态
-                        completedRecords.forEach(cr => {
-                            const f = files.find(f => f.taskId === cr.id);
-                            if (f && f.status !== 'completed') {
-                                f.status = 'completed';
-                                f.progress = 100;
-                            }
-                        });
-                        failedRecords.forEach(fr => {
-                            const f = files.find(f => f.taskId === fr.id);
-                            if (f && f.status !== 'failed') {
-                                f.status = 'failed';
-                                f.progress = 0;
-                            }
-                        });
-                        updateFileList();
-                        statusText.textContent = `后台处理中... 已完成 ${completedRecords.length}/${denominator}`;
-                    }
-
-                    // 检查是否全部完成（没有处理中的，且已有记录）
-                    if ((!hasProcessing && totalRelated > 0) || checkCount >= maxChecks) {
-                        clearInterval(checkInterval);
-                        checkInterval = null;
-
-                        // 【修复】立即重置转换状态和按钮，避免按钮一直显示"转换中..."
-                        isConverting = false;
-                        // hideConvertingOverlay(); // 隐藏遮罩层（已禁用）
-
-                        // 更新文件状态为完成
-                        files.forEach(f => {
-                            if (f.status === 'processing') {
-                                f.status = 'completed';
-                                f.progress = 100;
-                            }
-                        });
-
-                        // 【修复】立即重置按钮状态
-                        startConvertBtn.disabled = true;
-                        startConvertBtn.innerHTML = `
-                            <span class="material-symbols-outlined text-sm">play_arrow</span>
-                            <span>开始转换</span>
-                        `;
-                        // 隐藏终止按钮
-                        cancelConvertBtn.classList.add('hidden');
-
-                        updateFileList();
-
-                        // 检查是否有用户主动取消的文件
-                        const cancelledFiles = files.filter(f => f.status === 'cancelled');
-
-                        // 用户主动终止时，绝对不显示错误报告
-                        if (cancelledFiles.length > 0) {
-                            statusText.textContent = `转换已终止：已取消 ${cancelledFiles.length} 个文件`;
-                            showNotification(`转换已终止：已取消 ${cancelledFiles.length} 个文件`, 'info');
-                            clearErrorReport();
-                        } else {
-                            // 正常完成或失败
-                            statusText.textContent = `处理完成：成功 ${completedRecords.length}，失败 ${failedRecords.length}`;
-                            showNotification(`转换完成：成功 ${completedRecords.length}，失败 ${failedRecords.length}`, 'success');
-
-                            // 只有在非用户主动取消的情况下才显示错误报告
-                            if (failedRecords.length > 0) {
-                                showErrorReport();
-                            } else {
-                                clearErrorReport();
+                        const data = await response.json();
+                        if (!active() || cancellingUpload) return;
+                        if (!response.ok || !Array.isArray(data.data)) throw new Error(data.msg || '查询失败');
+                        const found = new Set(data.data.map(row => String(row.id)));
+                        for (const id of ids.slice(i, i + 500)) {
+                            const key = String(id);
+                            if (found.has(key)) { missing.delete(key); continue; }
+                            missing.set(key, (missing.get(key) || 0) + 1);
+                            if (missing.get(key) >= 5) {
+                                const file = outstanding.get(key);
+                                file.status = 'unknown';
+                                outstanding.delete(key);
                             }
                         }
-
-                        // 延迟清空列表，让用户看到100%完成状态
-                        setTimeout(() => {
-                            files = [];
-                            updateFileList();
-                            statusText.textContent = '请选择输入目录或上传文件';
-                        }, 2000);
+                        for (const row of data.data) {
+                            const key = String(row.id);
+                            const file = outstanding.get(key);
+                            if (!file) continue;
+                            const state = {'2': 'completed', '3': 'failed', '4': 'cancelled'}[row.status];
+                            if (state) {
+                                file.status = state;
+                                file.progress = state === 'completed' ? 100 : 0;
+                                file.error = row.failReason;
+                                outstanding.delete(key);
+                            } else {
+                                file.progress = Math.min(99, Number(row.progress) || 0);
+                            }
+                        }
                     }
-                } catch (err) {
-                    console.error('轮询状态失败:', err);
+                    if (!outstanding.size) return finish();
+                    if (before !== outstanding.size) updateFileList();
+                    else updateOverallProgress();
+                    stalled = 0;
+                    statusText.textContent = `本批共 ${pendingFiles.length} 个，等待结果 ${outstanding.size} 个`;
+                } catch (error) {
+                    if (active()) {
+                        stalled++;
+                        statusText.textContent = `暂时无法查询结果，正在重试（${stalled}）`;
+                    }
+                } finally {
+                    polling = false;
                 }
-            }, 1000);
+            }
+            checkInterval = setInterval(poll, 1000);
+            await poll();
         }
 
         // 上传并转换单个文件
@@ -4655,8 +4351,8 @@ function renderQc() {
                     formData.append('outputDir', outputPath.value);
 
                     // 添加文件名前缀和后缀
-                    const filenamePrefix = document.getElementById('filenamePrefix').value.trim();
-                    const filenameSuffix = document.getElementById('filenameSuffix').value.trim();
+                    const filenamePrefix = ['1', '2'].includes(selectedFolderRule()) ? document.getElementById('filenamePrefix').value.trim() : '';
+                    const filenameSuffix = ['1', '2'].includes(selectedFolderRule()) ? document.getElementById('filenameSuffix').value.trim() : '';
                     if (filenamePrefix) {
                         formData.append('filenamePrefix', filenamePrefix);
                     }
@@ -4665,11 +4361,11 @@ function renderQc() {
                     }
 
                     // 添加文件夹创建规则（需求6）
-                    const folderCreateRule = document.getElementById('folderCreateRule').value;
+                    const folderCreateRule = selectedFolderRule();
                     formData.append('folderCreateRule', folderCreateRule);
 
                     // 添加PDF命名来源（需求7）
-                    const pdfNameSource = document.querySelector('input[name="pdf_name_source"]:checked').value;
+                    const pdfNameSource = ['1', '2'].includes(folderCreateRule) ? document.querySelector('input[name="pdf_name_source"]:checked').value : '2';
                     formData.append('pdfNameSource', pdfNameSource);
 
                     // 添加拆分设置
@@ -4684,21 +4380,12 @@ function renderQc() {
                         }
                     }
 
-                    // 模拟进度更新
-                    const progressInterval = setInterval(() => {
-                        if (file.progress < 90) {
-                            file.progress += Math.floor(Math.random() * 10) + 5;
-                            if (file.progress > 90) file.progress = 90;
-                            updateFileList();
-                        }
-                    }, 500);
-
                     const response = await fetch(`${API_BASE}/api/pdf/upload`, {
                         method: 'POST',
                         body: formData
                     });
 
-                    clearInterval(progressInterval);
+
 
                     if (!response.ok) {
                         throw new Error(`HTTP ${response.status}`);
@@ -4707,7 +4394,6 @@ function renderQc() {
                     const data = await response.json();
 
                     if (data.code === 0 || data.code === 200) {
-                        file.progress = 100;
                         resolve({ success: true, taskId: data.data?.taskId });
                     } else {
                         resolve({ success: false, message: data.msg || '转换失败' });
@@ -5143,7 +4829,7 @@ function renderQc() {
                 // 显示前3条错误
                 let errorHtml = '';
                 summary.errors.slice(0, 3).forEach((err, index) => {
-                    errorHtml += `<div class="mb-1 truncate" title="${err.failReason || '未知错误'}">${index + 1}. ${err.sourceFileName}: ${err.failReason || '未知错误'}</div>`;
+                    errorHtml += `<div class="mb-1 truncate" title="${qcEsc(err.failReason || '未知错误')}">${index + 1}. ${qcEsc(err.sourceFileName)}: ${qcEsc(err.failReason || '未知错误')}</div>`;
                 });
                 if (summary.errors.length > 3) {
                     errorHtml += `<div class="text-red-400">...还有 ${summary.errors.length - 3} 个错误</div>`;

@@ -187,6 +187,10 @@ public class WordToPdfConverter {
      * @throws Exception 转换过程中可能抛出的异常
      */
     public static void convertToDualLayerPdf(String inputPath, String outputPath) throws Exception {
+        convertToDualLayerPdf(inputPath, outputPath, false);
+    }
+
+    public static void convertToDualLayerPdf(String inputPath, String outputPath, boolean highDefinition) throws Exception {
         log.info("开始 Office 文档转双层 PDF: {} -> {}", inputPath, outputPath);
 
         // 参数校验
@@ -225,7 +229,7 @@ public class WordToPdfConverter {
 
             // 步骤2: 使用 OCRmyPDF 将普通 PDF 转为双层 PDF
             log.info("步骤2: 使用 OCRmyPDF 生成双层 PDF");
-            DualLayerPdfConverter.convertToDualLayerPdf(tempPdfPath, outputPath);
+            DualLayerPdfConverter.convertToDualLayerPdf(tempPdfPath, outputPath, highDefinition);
 
             // 验证输出文件
             if (!outputFile.exists() || outputFile.length() == 0) {

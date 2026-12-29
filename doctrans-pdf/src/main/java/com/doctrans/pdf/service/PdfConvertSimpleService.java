@@ -562,18 +562,19 @@ public class PdfConvertSimpleService {
                         }
                         break;
 
+                    case "hd":
                     case "double":
                     default:
                         // 双层PDF模式（默认）：图片层+OCR文字层
                         log.info("进入双层PDF模式分支, 扩展名: {}", extension);
                         if ("pdf".equals(extension)) {
-                            DualLayerPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath);
+                            DualLayerPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath, "hd".equals(outputMode));
                         } else if ("doc".equals(extension) || "docx".equals(extension) ||
                                    "xls".equals(extension) || "xlsx".equals(extension) ||
                                    "ppt".equals(extension) || "pptx".equals(extension)) {
-                            WordToPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath);
+                            WordToPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath, "hd".equals(outputMode));
                         } else {
-                            DualLayerPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath);
+                            DualLayerPdfConverter.convertToDualLayerPdf(sourcePath, outputPdfPath, "hd".equals(outputMode));
                         }
                         break;
                 }
@@ -765,6 +766,7 @@ public class PdfConvertSimpleService {
     static String normalizeOutputMode(String outputMode) {
         String mode = StringUtils.isEmpty(outputMode) ? "double" : outputMode.trim().toLowerCase();
         switch (mode) {
+            case "hd":
             case "double":
             case "single":
             case "split":
@@ -775,7 +777,7 @@ public class PdfConvertSimpleService {
                 return mode;
             default:
                 throw new IllegalArgumentException("不支持的输出模式: " + outputMode
-                        + "（支持 double/single/split/merge/double_ofd/single_ofd/merge_ofd）");
+                        + "（支持 hd/double/single/split/merge/double_ofd/single_ofd/merge_ofd）");
         }
     }
 
