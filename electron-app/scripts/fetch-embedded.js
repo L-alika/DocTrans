@@ -36,7 +36,7 @@ const ARTIFACTS = [
     file: '05_LibreOffice_26.2.1_Win_x86-64.msi',
     label: 'LibreOffice 26.2.1 MSI（Document Foundation 官方）',
     // 26.2.1 已不是当前 stable 版，固定走官方 old 归档路径；升级版本时改此处与文件名。
-    url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.1/win/x86_64/LibreOffice_26.2.1_Win_x86-64.msi',
+    url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.2.1.2/win/x86_64/LibreOffice_26.2.1.2_Win_x86-64.msi',
     magic: 'msi',
     minBytes: 100 * 1024 * 1024,
   },
