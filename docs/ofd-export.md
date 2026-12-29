@@ -1,6 +1,6 @@
 # OFD 输出
 
-PDFUtil 可把 PDF、图片、Office 文档、OFD 输出为 OFD（GB/T 33190 容器，
+档通 DocTrans 可把 PDF、图片、Office 文档、OFD 输出为 OFD（GB/T 33190 容器，
 由 OFDRW 生成）。本文说明支持范围、文本层来源与失败行为。
 
 ## 输出模式与入口

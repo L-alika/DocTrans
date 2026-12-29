@@ -1,8 +1,13 @@
 # 发布清单（维护者）
 
+档通 DocTrans（原名「格式转换工具」/ PDFUtil）发布清单。改名后 Windows
+发行改为便携版（免安装），便携包形式与产物名以 `electron-app/package.json`
+为准；下文 `PDFUtil-Setup-<version>.exe` 为改名前旧版 NSIS 安装包名，
+仅作历史参照，发布时按便携包产物核对。
+
 以 v1.2.0 为例：已升版、未打 tag。打 tag 前逐项确认，完成后推送同名 tag
 （如 `v1.2.0`）或在 GitHub Actions 手动运行 Release 工作流，CI 在 Windows
-构建 `PDFUtil-Setup-<version>.exe` 并发布到 Releases（附 `SHA256SUMS.txt`）。
+构建发布产物并发布到 Releases（附 `SHA256SUMS.txt`）。
 
 ## 1. 版本号同步
 
@@ -27,21 +32,22 @@
 
 ## 3. 实机验证（Windows，未验证项不要带病发版）
 
-- [ ] NSIS 安装/卸载全流程：依赖检测补齐、`install-deps.log`、卸载保留/删除
-      用户数据两种选择、快捷方式与「已安装的应用」登记。
+- [ ] 便携版全流程：免安装直接运行、后端拉起、依赖检测补齐与日志；
+      存量 NSIS 安装版卸载后改用便携版，用户数据（`.pdfutil/`）与
+      授权保留可用。
 - [ ] PP-OCRv6 rapid 引擎真实识别（完整模型）；模型缺失时回退 v5→v4。
 - [ ] 本版新功能冒烟：任务中心断点续跑、质检报告、OCR 校对重建、
       元数据导入导出、工具箱六类操作、全文检索重建、文件夹监控
       （先保留处置，再移动处置）、OFD 用主流阅读器打开、表格识别导出
       Excel 打开核对。
-- [ ] Release 包不含 `embedded` 离线依赖：干净机器（未装 Java/Python/
-      Ghostscript/LibreOffice）安装后功能可用性，或在 Release 说明中
+- [ ] Release 便携包不含 `embedded` 离线依赖：干净机器（未装 Java/Python/
+      Ghostscript/LibreOffice）运行后功能可用性，或在 Release 说明中
       明确写清该限制。
 
 ## 4. 发布与发布后
 
 - [ ] PR 的 CI（后端 JDK 11 编译 + 前端构建）全绿，Codex/人工评审意见已处理。
-- [ ] 推送 tag 后确认 Release 产物齐全：安装包 + `SHA256SUMS.txt`，
+- [ ] 推送 tag 后确认 Release 产物齐全：便携包 + `SHA256SUMS.txt`，
       本地下载校验哈希一致。
 - [ ] Release 说明引用 `CHANGELOG.md` 本版条目，写清升级注意
       （授权换发、已知限制）。

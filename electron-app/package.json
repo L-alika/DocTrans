@@ -1,16 +1,18 @@
 {
-  "name": "pdfutil-desktop",
+  "name": "doctrans-desktop",
   "version": "1.3.0",
-  "description": "格式转换工具桌面应用",
+  "description": "档通 DocTrans 文档格式转换工具桌面应用",
   "main": "main.js",
   "scripts": {
     "start": "chcp 65001 >nul 2>&1 && electron .",
+    "fetch-embedded": "node scripts/fetch-embedded.js",
+    "check-embedded": "node scripts/fetch-embedded.js --check",
     "build": "electron-builder",
-    "build:win": "npm run generate-icons && electron-builder --win nsis --x64",
+    "build:win": "node scripts/fetch-embedded.js --check && npm run generate-icons && electron-builder --win nsis --x64",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "generate-icons": "node scripts/generate-icon.js && node scripts/convert-to-ico.mjs",
-    "build:win:dir": "npm run generate-icons && electron-builder --win dir --x64"
+    "build:win:dir": "node scripts/fetch-embedded.js --check && npm run generate-icons && electron-builder --win dir --x64"
   },
   "author": "Alika",
   "license": "MIT",
@@ -25,8 +27,8 @@
     "sharp": "^0.34.5"
   },
   "build": {
-    "appId": "com.pdfutil.pdfutil",
-    "productName": "PDF-APP",
+    "appId": "com.doctrans.app",
+    "productName": "DocTrans",
     "directories": {
       "output": "dist"
     },
@@ -80,16 +82,13 @@
           "from": "deploy-package",
           "to": "deploy-package",
           "filter": [
-            "**/*.whl",
-            "**/*.bat",
-            "**/*.py",
-            "**/*.txt"
+            "**/*.whl"
           ]
         }
       ],
       "icon": "assets/icon.ico",
       "sign": null,
-      "artifactName": "PDFUtil-Setup-${version}.${ext}"
+      "artifactName": "DocTrans-Setup-${version}.${ext}"
     },
     "mac": {
       "target": "dmg",
@@ -107,13 +106,13 @@
       "installerHeaderIcon": "assets/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "格式转换工具",
+      "shortcutName": "档通 DocTrans",
       "include": "installer.nsh",
-      "perMachine": true,
-      "allowElevation": true,
+      "perMachine": false,
+      "allowElevation": false,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "uninstallDisplayName": "格式转换工具 ${version}"
+      "uninstallDisplayName": "DocTrans 档通 ${version}"
     }
   }
 }

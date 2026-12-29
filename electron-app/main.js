@@ -12,6 +12,28 @@ const crypto = require('crypto');
 // 浏览器中任意网页跨域调用本机后端。令牌不落盘、不写日志。
 const LOCAL_TOKEN = crypto.randomBytes(32).toString('hex');
 
+// ==================== 便携化路径（档通 DocTrans） ====================
+// 打包模式：依赖只用安装目录 runtime\ 下的便携运行时，数据只写安装目录 data\，
+// 不读系统 JAVA_HOME/PATH 找依赖、不写 %APPDATA% 与用户主目录（装哪就在哪）。
+// 开发模式：保持原有行为，依赖回退到系统查找，配置/日志在 electron-app 目录。
+const APP_DISPLAY_NAME = '档通 DocTrans';
+const isDev = !app.isPackaged;
+const installDir = isDev ? __dirname : path.dirname(process.execPath);
+const runtimeDir = path.join(installDir, 'runtime');
+const dataRoot = path.join(installDir, 'data');
+
+if (!isDev) {
+    // Electron 自身的缓存/配置也收进安装目录，必须在单实例锁与窗口创建之前设置
+    try {
+        fs.mkdirSync(path.join(dataRoot, 'electron'), { recursive: true });
+        fs.mkdirSync(path.join(dataRoot, 'logs'), { recursive: true });
+        app.setPath('userData', path.join(dataRoot, 'electron'));
+        app.setPath('logs', path.join(dataRoot, 'logs'));
+    } catch (e) {
+        console.error(`设置便携数据目录失败: ${e.message}`);
+    }
+}
+
 let javaProcess = null;
 let mainWindow = null;
 let loginWindow = null;
@@ -58,18 +80,15 @@ if (!gotTheLock) {
 const SERVER_PORT = 8139;
 const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 
-// 判断是否为开发环境
-const isDev = !app.isPackaged;
-
-// 日志文件路径
+// 日志文件路径（打包模式在安装目录 data\logs 下）
 const logFilePath = isDev
     ? path.join(__dirname, 'app.log')
-    : path.join(app.getPath('userData'), 'app.log');
+    : path.join(dataRoot, 'logs', 'app.log');
 
-// 配置文件路径
+// 配置文件路径（打包模式在安装目录 data\config 下，安装器会迁移旧 %APPDATA% 配置到此）
 const configDir = isDev
     ? path.join(__dirname, 'config')
-    : path.join(app.getPath('userData'), 'config');
+    : path.join(dataRoot, 'config');
 
 const configFilePath = path.join(configDir, 'config.json');
 const userDataFilePath = path.join(configDir, 'user-data.json');
@@ -352,7 +371,7 @@ function createLicenseWindow() {
         resizable: false,
         maximizable: false,
         minimizable: true,
-        title: '设备授权 - 格式转换工具',
+        title: `设备授权 - ${APP_DISPLAY_NAME}`,
         icon: path.join(__dirname, 'assets', 'icon.ico'),
         webPreferences: {
             nodeIntegration: false,
@@ -398,7 +417,18 @@ function findSubDirPath(base, prefix, subPath) {
 }
 
 // 查找 Python 可执行文件路径
+// 打包模式只用安装目录 runtime\python 的嵌入版（依赖已离线装入其 Lib\site-packages），
+// 找不到也不回退系统 Python，避免版本/包不一致；开发模式回退系统查找。
 function findPythonPath() {
+    if (!isDev) {
+        const portablePython = path.join(runtimeDir, 'python', 'python.exe');
+        if (fs.existsSync(portablePython)) {
+            log(`找到便携 Python: ${portablePython}`);
+        } else {
+            log(`[ERROR] 便携 Python 不存在: ${portablePython}，请重新运行安装程序修复`);
+        }
+        return portablePython;
+    }
     const possiblePaths = [
         // 系统级安装 (InstallAllUsers=1)
         'C:\\Program Files\\Python310\\python.exe',
@@ -424,6 +454,30 @@ function findPythonPath() {
     // 如果都找不到，返回默认的 python 命令
     log('使用默认 Python 命令');
     return 'python';
+}
+
+// 查找 Java 可执行文件路径
+// Windows 打包模式只用安装目录 runtime\jdk，不读 JAVA_HOME、不查系统安装；
+// macOS/Linux 打包无便携 runtime，回退系统查找（JAVA_HOME/PATH）。
+// 开发模式依次查 JAVA_HOME 与常见系统安装位置，最后回退 PATH 中的 java。
+function findJavaExe() {
+    if (!isDev && process.platform === 'win32') {
+        const portableJava = path.join(runtimeDir, 'jdk', 'bin', 'java.exe');
+        if (!fs.existsSync(portableJava)) {
+            log(`[ERROR] 便携 JDK 不存在: ${portableJava}，请重新运行安装程序修复`);
+        }
+        return portableJava;
+    }
+    const candidates = [
+        process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java.exe') : '',
+        'C:\\Program Files\\Java\\jdk-11\\bin\\java.exe',
+        findSubDirPath('C:\\Program Files\\Eclipse Adoptium', 'jdk-11', path.join('bin', 'java.exe')),
+        findSubDirPath('C:\\Program Files\\Eclipse Adoptium', 'jdk-', path.join('bin', 'java.exe')),
+    ].filter(Boolean);
+    for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) return candidate;
+    }
+    return 'java';
 }
 
 // 启动Java后端
@@ -491,75 +545,68 @@ function startJavaBackend() {
             `-Dpdfutil.pdf.paddleOcrScriptPath=${path.join(scriptsPath, 'paddleocr_wrapper.py')}`,
         ];
 
-        // 构建增强的 PATH 环境变量
+        // 打包模式：后端数据全部落在安装目录 data\ 下，不写用户主目录 ~/.pdfutil。
+        // 显式覆盖 application.yml 的 dataDir/uploadDir/outputDir/profile/日志路径；
+        // 后端少数硬编码 user.home/.pdfutil 的位置（授权、本地存储）靠 -Duser.home
+        // 一并收进 data\.pdfutil，安装器已把旧授权迁移到那里。
+        const libreOfficeExe = path.join(runtimeDir, 'libreoffice', 'program', 'soffice.exe');
+        if (!isDev) {
+            for (const sub of ['data', 'upload', 'output', 'logs', 'temp', 'config', 'electron', 'appdata']) {
+                try { fs.mkdirSync(path.join(dataRoot, sub), { recursive: true }); } catch (e) { /* 安装器已建，失败由后端报错 */ }
+            }
+            javaArgs.unshift(
+                `-Duser.home=${dataRoot}`,
+                `-Djava.io.tmpdir=${path.join(dataRoot, 'temp')}`
+            );
+            javaArgs.push(
+                `--pdfutil.profile=${path.join(dataRoot, 'upload')}`,
+                `--pdfutil.pdf.dataDir=${path.join(dataRoot, 'data')}`,
+                `--pdfutil.pdf.uploadDir=${path.join(dataRoot, 'upload')}`,
+                `--pdfutil.pdf.outputDir=${path.join(dataRoot, 'output')}`,
+                `--logging.file.name=${path.join(dataRoot, 'logs', 'pdfutil.log')}`,
+                `--pdfutil.pdf.libreofficePath=${libreOfficeExe}`
+            );
+            log(`便携数据目录: ${dataRoot}`);
+            if (!fs.existsSync(libreOfficeExe)) {
+                log('[WARN] 未安装 LibreOffice 可选组件，Office 转 PDF 将不可用');
+            }
+        }
+
+        // 构建子进程 PATH（只影响后端子进程，不改系统 PATH）
+        // 打包模式只拼安装目录 runtime\ 下的便携依赖；开发模式回退系统查找。
         const extraPaths = [];
-
-        // 添加 Poppler 路径：优先安装目录 resources/embedded 下解压的版本，
-        // 兼容旧 bat 安装位置 C:\\Program Files\\PDFUtil\\poppler-*
-        const popplerBin =
-            findSubDirPath(path.join(getResourcePath(), 'embedded'), 'poppler-', path.join('Library', 'bin')) ||
-            findSubDirPath('C:\\Program Files\\PDFUtil', 'poppler-', path.join('Library', 'bin'));
-        if (popplerBin) {
-            extraPaths.push(popplerBin);
-            log(`添加 Poppler 到 PATH: ${popplerBin}`);
-        }
-
-        // 添加 Ghostscript 路径
-        const gsDirs = ['C:\\Program Files\\gs'];
-        for (const gsDir of gsDirs) {
-            if (fs.existsSync(gsDir)) {
-                const subDirs = fs.readdirSync(gsDir, { withFileTypes: true });
-                for (const subDir of subDirs) {
-                    if (subDir.isDirectory() && subDir.name.startsWith('gs')) {
-                        const gsBin = path.join(gsDir, subDir.name, 'bin');
-                        if (fs.existsSync(gsBin)) {
-                            extraPaths.push(gsBin);
-                            log(`添加 Ghostscript 到 PATH: ${gsBin}`);
-                        }
-                    }
-                }
+        const addPathIfExists = (label, dir) => {
+            if (dir && fs.existsSync(dir)) {
+                extraPaths.push(dir);
+                log(`添加 ${label} 到子进程 PATH: ${dir}`);
+                return true;
             }
-        }
+            return false;
+        };
 
-        // 添加 Java 路径
-        const javaPaths = [
-            path.join(getResourcePath(), 'jre', 'bin'),
-            path.join(getResourcePath(), 'embedded', 'jre', 'bin'),
-            // 安装器把 JDK zip 解压到 resources/embedded/jdk-* 下
-            findSubDirPath(path.join(getResourcePath(), 'embedded'), 'jdk-', 'bin'),
-            // 兼容旧 bat 安装位置
-            findSubDirPath('C:\\Program Files\\PDFUtil', 'jdk-', 'bin'),
-            process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '',
-            'C:\\Program Files\\Java\\jdk-11\\bin',
-            'C:\\Program Files\\Eclipse Adoptium\\jdk-11\\bin',
-            'C:\\Program Files\\Eclipse Adoptium\\jdk-11.0.30.7-hotspot\\bin'
-        ].filter(Boolean);
-        for (const jp of javaPaths) {
-            if (fs.existsSync(jp)) {
-                extraPaths.push(jp);
-                log(`添加 Java 到 PATH: ${jp}`);
-                break;
+        if (!isDev) {
+            addPathIfExists('JDK', path.join(runtimeDir, 'jdk', 'bin'));
+            addPathIfExists('Python', path.join(runtimeDir, 'python'));
+            addPathIfExists('Poppler', path.join(runtimeDir, 'poppler', 'Library', 'bin'));
+            addPathIfExists('Ghostscript', path.join(runtimeDir, 'ghostscript', 'bin'));
+            addPathIfExists('LibreOffice', path.join(runtimeDir, 'libreoffice', 'program'));
+            addPathIfExists('PaddlePaddle DLL',
+                path.join(runtimeDir, 'python', 'Lib', 'site-packages', 'paddle', 'libs'));
+        } else {
+            addPathIfExists('Poppler',
+                findSubDirPath('C:\\Program Files\\PDFUtil', 'poppler-', path.join('Library', 'bin')));
+            const gsBin = findSubDirPath('C:\\Program Files\\gs', 'gs', 'bin');
+            addPathIfExists('Ghostscript', gsBin);
+            const javaExeForPath = findJavaExe();
+            if (javaExeForPath !== 'java') {
+                addPathIfExists('Java', path.dirname(javaExeForPath));
             }
-        }
-
-        // 添加 Python 路径
-        if (pythonPath !== 'python' && fs.existsSync(pythonPath)) {
-            const pythonDir = path.dirname(pythonPath);
-            extraPaths.push(pythonDir);
-
-            // 添加 PaddlePaddle DLL 路径 (Windows)
-            if (process.platform === 'win32') {
-                const paddleLibsPaths = [
-                    path.join(pythonDir, '..', 'lib', 'site-packages', 'paddle', 'libs'),
-                    path.join(pythonDir, 'Lib', 'site-packages', 'paddle', 'libs'),
-                ];
-                for (const libsPath of paddleLibsPaths) {
-                    const absPath = path.resolve(libsPath);
-                    if (fs.existsSync(absPath)) {
-                        extraPaths.push(absPath);
-                        console.log('Added PaddlePaddle DLL path:', absPath);
-                        break;
-                    }
+            if (pythonPath !== 'python' && fs.existsSync(pythonPath)) {
+                const pythonDir = path.dirname(pythonPath);
+                addPathIfExists('Python', pythonDir);
+                if (process.platform === 'win32') {
+                    addPathIfExists('PaddlePaddle DLL',
+                        path.join(pythonDir, 'Lib', 'site-packages', 'paddle', 'libs'));
                 }
             }
         }
@@ -583,9 +630,26 @@ function startJavaBackend() {
             'JAVA_TOOL_OPTIONS': '-Dfile.encoding=UTF-8',
             // 解决 OpenMP 多次加载问题
             'KMP_DUPLICATE_LIB_OK': 'TRUE',
+            // 打包模式：子进程的家目录/AppData/临时目录一并收进安装目录 data\，
+            // 避免 LibreOffice 配置、Python 缓存等写回 C 盘用户目录。
+            // 内部名 PDFUTIL_LOCAL_TOKEN / X-PDFUtil-Token 保持不变（与后端约定）。
+            ...(!isDev ? {
+                'JAVA_HOME': path.join(runtimeDir, 'jdk'),
+                'LIBREOFFICE_PATH': libreOfficeExe,
+                'PDF_UPLOAD_DIR': path.join(dataRoot, 'upload'),
+                'PDF_OUTPUT_DIR': path.join(dataRoot, 'output'),
+                'HOME': dataRoot,
+                'USERPROFILE': dataRoot,
+                'APPDATA': path.join(dataRoot, 'appdata'),
+                'LOCALAPPDATA': path.join(dataRoot, 'appdata'),
+                'TEMP': path.join(dataRoot, 'temp'),
+                'TMP': path.join(dataRoot, 'temp'),
+            } : {}),
         };
 
-        javaProcess = spawn('java', javaArgs, {
+        const javaExe = findJavaExe();
+        log(`Java路径: ${javaExe}`);
+        javaProcess = spawn(javaExe, javaArgs, {
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: false,
             env: env
@@ -619,7 +683,7 @@ function startJavaBackend() {
 
         javaProcess.on('error', (err) => {
             log(`Java进程启动失败: ${err.message}`);
-            reject(new Error(`Java进程启动失败: ${err.message}\n请确保已安装Java运行环境`));
+            reject(new Error(`Java进程启动失败: ${err.message}\n${isDev ? '请确保已安装Java运行环境' : '便携 JDK 可能损坏，请重新运行安装程序修复'}`));
         });
 
         javaProcess.on('exit', (code, signal) => {
@@ -678,7 +742,7 @@ function createLoginWindow() {
         height: 750,
         minWidth: 480,
         minHeight: 700,
-        title: '登录 - 格式转换工具',
+        title: `登录 - ${APP_DISPLAY_NAME}`,
         resizable: false,
         maximizable: false,
         webPreferences: {
@@ -803,7 +867,7 @@ function createWindow() {
         height: 900,
         minWidth: 1100,
         minHeight: 700,
-        title: '格式转换工具 - 批量处理',
+        title: `${APP_DISPLAY_NAME} - 批量处理`,
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
@@ -887,8 +951,8 @@ function createMenu(isFullScreen = false) {
                         dialog.showMessageBox(mainWindow, {
                             type: 'info',
                             title: '关于',
-                            message: '格式转换工具',
-                            detail: '版本: 1.0.0\n基于PaddleOCR的PDF OCR识别转换工具'
+                            message: APP_DISPLAY_NAME,
+                            detail: `版本: ${app.getVersion()}\n文档格式转换与 OCR 识别工具（便携运行时，数据在安装目录 data 下）`
                         });
                     }
                 }
@@ -1219,7 +1283,9 @@ ipcMain.handle('read-file', async (event, filePath) => {
 });
 
 ipcMain.handle('get-default-output-path', () => {
-    return path.join(app.getPath('documents'), 'PDF输出');
+    return isDev
+        ? path.join(app.getPath('documents'), 'PDF输出')
+        : path.join(dataRoot, 'output');
 });
 
 ipcMain.handle('get-desktop-path', () => {
