@@ -1,4 +1,1 @@
-# 离线依赖包放此目录（不提交仓库），用 npm run fetch-embedded 自动下载：
-# JDK zip / Python 嵌入版 zip / Poppler zip / ghostscript-portable/ 目录树
-# LibreOffice MSI（可选）/ VC_redist.x64.exe / get-pip.py
-# 缺必需包时 build:win 直接失败，不打残包。清单以 scripts/fetch-embedded.js 为准。
+# Build inputs only. Run npm run fetch-embedded on the Windows build host.

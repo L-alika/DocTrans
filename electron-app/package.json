@@ -7,12 +7,12 @@
     "start": "chcp 65001 >nul 2>&1 && electron .",
     "fetch-embedded": "node scripts/fetch-embedded.js",
     "check-embedded": "node scripts/fetch-embedded.js --check",
-    "build": "electron-builder",
-    "build:win": "node scripts/fetch-embedded.js --check && npm run generate-icons && electron-builder --win nsis --x64",
+    "build": "npm run build:win",
+    "build:win": "npm run build:win:dir && node scripts/build-setup.js",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "generate-icons": "node scripts/generate-icon.js && node scripts/convert-to-ico.mjs",
-    "build:win:dir": "node scripts/fetch-embedded.js --check && npm run generate-icons && electron-builder --win dir --x64"
+    "build:win:dir": "npm run check-embedded && npm run generate-icons && electron-builder --win dir --x64 && pwsh -NoProfile -File scripts/stage-runtime.ps1"
   },
   "author": "Alika",
   "license": "MIT",
@@ -51,38 +51,18 @@
       },
       {
         "from": "../scripts",
-        "to": "scripts"
+        "to": "scripts",
+        "filter": [
+          "**/*.py"
+        ]
       }
     ],
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
           "target": "dir",
           "arch": [
             "x64"
-          ]
-        }
-      ],
-      "extraResources": [
-        {
-          "from": "embedded",
-          "to": "embedded",
-          "filter": [
-            "**/*",
-            "!.gitkeep"
-          ]
-        },
-        {
-          "from": "deploy-package",
-          "to": "deploy-package",
-          "filter": [
-            "**/*.whl"
           ]
         }
       ],
@@ -97,22 +77,6 @@
     "linux": {
       "target": "AppImage",
       "icon": "assets/icon.png"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "installerIcon": "assets/icon.ico",
-      "uninstallerIcon": "assets/icon.ico",
-      "installerHeaderIcon": "assets/icon.ico",
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "档通 DocTrans",
-      "include": "installer.nsh",
-      "perMachine": false,
-      "allowElevation": false,
-      "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false,
-      "uninstallDisplayName": "DocTrans 档通 ${version}"
     }
   }
 }

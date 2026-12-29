@@ -59,3 +59,7 @@ jobs:
         run: |
           node --check electron-app/main.js
           node --check electron-app/preload.js
+          node --check electron-app/scripts/build-setup.js
+          node --check electron-app/scripts/fetch-embedded.js
+      - name: Test desktop queue and installation manifest
+        run: node --test tests/*.test.cjs

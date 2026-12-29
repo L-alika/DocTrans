@@ -28,6 +28,9 @@ if (!isDev) {
     try {
         fs.mkdirSync(path.join(dataRoot, 'electron'), { recursive: true });
         fs.mkdirSync(path.join(dataRoot, 'logs'), { recursive: true });
+        fs.mkdirSync(path.join(dataRoot, 'temp'), { recursive: true });
+        app.setPath('temp', path.join(dataRoot, 'temp'));
+        app.setPath('sessionData', path.join(dataRoot, 'electron'));
         app.setPath('userData', path.join(dataRoot, 'electron'));
         app.setPath('logs', path.join(dataRoot, 'logs'));
     } catch (e) {
@@ -648,6 +651,17 @@ function startJavaBackend() {
             } : {}),
         };
 
+        if (!isDev && process.platform === 'win32') {
+            // Windows 的 Path/PATH 不区分大小写。只改后端进程自己的环境副本。
+            for (const key of Object.keys(env)) {
+                if (/^(path|pythonhome|pythonpath|java_home|_java_options|jdk_java_options|virtual_env)$/i.test(key)) delete env[key];
+            }
+            const windows = process.env.SystemRoot || 'C:\\Windows';
+            env.PATH = [...extraPaths, path.join(windows, 'System32'), windows].join(';');
+            env.JAVA_HOME = path.join(runtimeDir, 'jdk');
+            env.PYTHONNOUSERSITE = '1';
+            env.PYTHONDONTWRITEBYTECODE = '1';
+        }
         const javaExe = findJavaExe();
         log(`Java路径: ${javaExe}`);
         javaProcess = spawn(javaExe, javaArgs, {
