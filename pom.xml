@@ -3,16 +3,16 @@
         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.pdfutil</groupId>
-    <artifactId>pdfutil</artifactId>
+    <groupId>com.doctrans</groupId>
+    <artifactId>doctrans</artifactId>
     <version>4.8.2</version>
 
-    <name>pdfutil</name>
-    <url>http://www.pdfutil.vip</url>
-    <description>PDFUtil管理系统</description>
+    <name>doctrans</name>
+    <url>https://github.com/L-alika/DocTrans</url>
+    <description>DocTrans管理系统</description>
 
     <properties>
-        <pdfutil.version>4.8.2</pdfutil.version>
+        <doctrans.version>4.8.2</doctrans.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <java.version>11</java.version>
@@ -203,24 +203,24 @@
 
             <!-- 核心模块-->
             <dependency>
-                <groupId>com.pdfutil</groupId>
+                <groupId>com.doctrans</groupId>
                 <artifactId>doctrans-framework</artifactId>
-                <version>${pdfutil.version}</version>
+                <version>${doctrans.version}</version>
             </dependency>
 
 
             <!-- PDF转换模块-->
             <dependency>
-                <groupId>com.pdfutil</groupId>
+                <groupId>com.doctrans</groupId>
                 <artifactId>doctrans-pdf</artifactId>
-                <version>${pdfutil.version}</version>
+                <version>${doctrans.version}</version>
             </dependency>
 
             <!-- 通用工具-->
             <dependency>
-                <groupId>com.pdfutil</groupId>
+                <groupId>com.doctrans</groupId>
                 <artifactId>doctrans-common</artifactId>
-                <version>${pdfutil.version}</version>
+                <version>${doctrans.version}</version>
             </dependency>
 
             <!-- PostgreSQL 驱动 -->

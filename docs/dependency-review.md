@@ -16,7 +16,7 @@
 | 根目录 `package.json` | 无 name/version | 已补 name/version/private（仅 iconv-lite 依赖） |
 | `README.md` 页脚 | v1.0 | 已更新为 v1.2.0 |
 | 根 `pom.xml` 及各模块 `version`/`pdfutil.version` | 4.8.2 | 内部 Maven 模块版本（源自脚手架），与产品版本是两套编号；改动会影响构件名/打包脚本引用，本次不改，建议在发布清单中注明区别即可 |
-| `操作手册.md` 页脚 | v1.0 / 适用 v1.0.0+ | 手册正文仍是 v1.0 基线，未只改页脚冒充更新；新功能章节补齐后再同步，遗留项 |
+| `user-guide.md` 页脚 | v1.0 / 适用 v1.0.0+ | 手册正文仍是 v1.0 基线，未只改页脚冒充更新；新功能章节补齐后再同步，遗留项 |
 
 ## Java / Maven（根 pom properties + 各模块 pom）
 

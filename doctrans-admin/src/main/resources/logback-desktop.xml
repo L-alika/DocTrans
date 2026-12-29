@@ -31,7 +31,7 @@
     </appender>
 
     <!-- 日志级别控制 -->
-    <logger name="com.pdfutil" level="info" />
+    <logger name="com.doctrans" level="info" />
     <logger name="org.springframework" level="warn" />
     <logger name="org.springframework.web" level="warn" />
 

@@ -663,7 +663,7 @@ function startJavaBackend() {
             startupOutput += output;
             log(`[Java stdout] ${safeTruncate(output.trim(), 200)}`);
 
-            if (output.includes('Started PdfUtilApplication') || output.includes('Tomcat started on port')) {
+            if (output.includes('Started DocTransApplication') || output.includes('Tomcat started on port')) {
                 log('Java后端启动成功');
                 resolve();
             }
@@ -675,7 +675,7 @@ function startJavaBackend() {
             log(`[Java stderr] ${safeTruncate(output.trim(), 200)}`);
             startupOutput += output;
 
-            if (output.includes('Started PdfUtilApplication') || output.includes('Tomcat started on port')) {
+            if (output.includes('Started DocTransApplication') || output.includes('Tomcat started on port')) {
                 log('Java后端启动成功');
                 resolve();
             }

@@ -23,7 +23,7 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 # 配置
-IMAGE_NAME="pdf-util-system"
+IMAGE_NAME="doctrans-system"
 IMAGE_TAG="latest"
 EXPORT_DIR="$SCRIPT_DIR/exports"
 PACKAGE_NAME="$IMAGE_NAME-$IMAGE_TAG-$(date +%Y%m%d_%H%M%S).tar.gz"
