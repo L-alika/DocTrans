@@ -457,10 +457,11 @@ function findPythonPath() {
 }
 
 // 查找 Java 可执行文件路径
-// 打包模式只用安装目录 runtime\jdk，不读 JAVA_HOME、不查系统安装；
+// Windows 打包模式只用安装目录 runtime\jdk，不读 JAVA_HOME、不查系统安装；
+// macOS/Linux 打包无便携 runtime，回退系统查找（JAVA_HOME/PATH）。
 // 开发模式依次查 JAVA_HOME 与常见系统安装位置，最后回退 PATH 中的 java。
 function findJavaExe() {
-    if (!isDev) {
+    if (!isDev && process.platform === 'win32') {
         const portableJava = path.join(runtimeDir, 'jdk', 'bin', 'java.exe');
         if (!fs.existsSync(portableJava)) {
             log(`[ERROR] 便携 JDK 不存在: ${portableJava}，请重新运行安装程序修复`);

@@ -77,7 +77,7 @@ const ARTIFACTS = [
   },
   {
     file: '07_get-pip.py',
-    label: 'get-pip.py（PyPA 官方，Python 3.10 专用通道，离线自带 pip）',
+    label: 'get-pip.py（PyPA 官方，Python 3.10 通道；需配合 bootstrap/ 下 pip/setuptools/wheel 离线 wheel）',
     url: 'https://bootstrap.pypa.io/pip/3.10/get-pip.py',
     magic: 'text',
     minBytes: 100 * 1024,
@@ -276,6 +276,44 @@ async function fetchGhostscriptPortable(force) {
   console.log('[完成] ghostscript-portable/ 便携目录树就绪');
 }
 
+// get-pip.py --no-index 仍需解析 pip/setuptools/wheel 分发包，必须随包带离线 wheel。
+const BOOTSTRAP_PACKAGES = ['pip', 'setuptools', 'wheel'];
+const BOOTSTRAP_DIR = path.join(EMBEDDED_DIR, 'bootstrap');
+
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'DocTrans-fetch-embedded' } }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode}: ${url}`)); return; }
+      let data = '';
+      res.on('data', (c) => { data += c; });
+      res.on('end', () => { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } });
+    }).on('error', reject);
+  });
+}
+
+async function fetchBootstrapWheels(force) {
+  fs.mkdirSync(BOOTSTRAP_DIR, { recursive: true });
+  for (const pkg of BOOTSTRAP_PACKAGES) {
+    const existing = fs.readdirSync(BOOTSTRAP_DIR).filter((n) => n.toLowerCase().startsWith(pkg + '-'));
+    if (!force && existing.length > 0) { console.log(`[跳过] bootstrap/${existing[0]} 已存在`); continue; }
+    const meta = await fetchJson(`https://pypi.org/pypi/${pkg}/json`);
+    const file = (meta.urls || []).find((u) => u.filename.endsWith('-py3-none-any.whl'));
+    if (!file) throw new Error(`PyPI 上未找到 ${pkg} 的 py3-none-any wheel`);
+    console.log(`[下载] bootstrap/${file.filename}`);
+    await download(file.url, path.join(BOOTSTRAP_DIR, file.filename), 10);
+  }
+}
+
+function checkBootstrap(problems) {
+  let names = [];
+  try { names = fs.readdirSync(BOOTSTRAP_DIR).map((n) => n.toLowerCase()); } catch (e) { /* 目录不存在 */ }
+  for (const pkg of BOOTSTRAP_PACKAGES) {
+    if (!names.some((n) => n.startsWith(pkg + '-') && n.endsWith('.whl'))) {
+      problems.push(`缺少 pip 引导离线 wheel: embedded/bootstrap/${pkg}-*.whl（get-pip --no-index 需要）`);
+    }
+  }
+}
+
 function checkWheels(problems) {
   let wheels = [];
   try {
@@ -322,6 +360,7 @@ function collectProblems(opts) {
     problems.push('缺少必需离线包: embedded/ghostscript-portable/bin/gswin64c.exe（Ghostscript 便携目录树）');
   }
   checkWheels(problems);
+  checkBootstrap(problems);
   if (fileOk(JAR_PATH, 1024)) {
     console.log('[OK] pdfutil-admin/target/pdfutil-admin.jar');
   } else {
@@ -343,6 +382,7 @@ async function main() {
       await fetchArtifact(artifact, opts.force);
     }
     await fetchGhostscriptPortable(opts.force);
+    await fetchBootstrapWheels(opts.force);
   }
 
   const { problems, warnings } = collectProblems(opts);

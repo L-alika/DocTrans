@@ -225,7 +225,7 @@
     IfFileExists "$EmbeddedDir\07_get-pip.py" 0 pipMissing
       Push "  正在为嵌入版 Python 离线安装 pip..."
       Call DocTransLog
-      nsExec::ExecToLog '"$RuntimeDir\python\python.exe" "$EmbeddedDir\07_get-pip.py" --no-index --disable-pip-version-check'
+      nsExec::ExecToLog '"$RuntimeDir\python\python.exe" "$EmbeddedDir\07_get-pip.py" --no-index --find-links "$EmbeddedDir\bootstrap" --disable-pip-version-check'
       Pop $0
       Push "  get-pip 退出码 $0"
       Call DocTransLog
@@ -236,6 +236,7 @@
         Call DocTransLog
         Delete "$EmbeddedDir\02_python-3.10.9-embed-amd64.zip"
         Delete "$EmbeddedDir\07_get-pip.py"
+        RMDir /r "$EmbeddedDir\bootstrap"
         Return
       ${EndIf}
       Push "Python pip（get-pip 后 pip 不可用）"
