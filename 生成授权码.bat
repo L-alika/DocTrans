@@ -97,7 +97,7 @@ if defined JAVA_BIN goto :eof
 if not exist "%~1\javac.exe" goto :eof
 if not exist "%~1\java.exe" goto :eof
 set "JDK_VER="
-for /f "tokens=3" %%V in ('"%~1\java.exe" -version 2^>^&1 ^| findstr /i "version"') do (
+for /f "tokens=3" %%V in ('""%~1\java.exe" -version 2^>^&1 ^| findstr /i version"') do (
     if not defined JDK_VER set "JDK_VER=%%~V"
 )
 if not defined JDK_VER goto :eof
