@@ -9,7 +9,7 @@
     </parent>
     <modelVersion>4.0.0</modelVersion>
 
-    <artifactId>pdfutil-framework</artifactId>
+    <artifactId>doctrans-framework</artifactId>
 
     <description>
         framework框架核心
@@ -20,7 +20,7 @@
         <!-- 通用工具-->
         <dependency>
             <groupId>com.pdfutil</groupId>
-            <artifactId>pdfutil-common</artifactId>
+            <artifactId>doctrans-common</artifactId>
         </dependency>
 
         <!-- SpringBoot Web容器 -->

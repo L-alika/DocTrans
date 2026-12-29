@@ -9,7 +9,7 @@
     </parent>
     <modelVersion>4.0.0</modelVersion>
 
-    <artifactId>pdfutil-pdf</artifactId>
+    <artifactId>doctrans-pdf</artifactId>
 
     <description>
         PDF转换模块
@@ -20,7 +20,7 @@
         <!-- 通用工具-->
         <dependency>
             <groupId>com.pdfutil</groupId>
-            <artifactId>pdfutil-common</artifactId>
+            <artifactId>doctrans-common</artifactId>
         </dependency>
 
         <!-- PDF处理库 - Apache PDFBox -->
@@ -97,7 +97,7 @@
     </dependencies>
 
     <build>
-        <finalName>pdfutil-pdf</finalName>
+        <finalName>doctrans-pdf</finalName>
     </build>
 
 </project>

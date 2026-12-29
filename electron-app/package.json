@@ -42,8 +42,8 @@
     ],
     "extraResources": [
       {
-        "from": "../pdfutil-admin/target/pdfutil-admin.jar",
-        "to": "pdfutil-admin.jar"
+        "from": "../doctrans-admin/target/doctrans-admin.jar",
+        "to": "doctrans-admin.jar"
       },
       {
         "from": "../models",

@@ -9,7 +9,7 @@
     </parent>
     <modelVersion>4.0.0</modelVersion>
 
-    <artifactId>pdfutil-common</artifactId>
+    <artifactId>doctrans-common</artifactId>
 
     <description>
         common通用工具

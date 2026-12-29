@@ -308,9 +308,9 @@ function getResourcePath() {
 // 获取JAR文件路径
 function getJarPath() {
     if (isDev) {
-        return path.join(__dirname, '..', 'pdfutil-admin', 'target', 'pdfutil-admin.jar');
+        return path.join(__dirname, '..', 'doctrans-admin', 'target', 'doctrans-admin.jar');
     } else {
-        return path.join(process.resourcesPath, 'pdfutil-admin.jar');
+        return path.join(process.resourcesPath, 'doctrans-admin.jar');
     }
 }
 
