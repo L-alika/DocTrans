@@ -322,11 +322,15 @@ public class DesktopApiController extends BaseController {
                     long duration = System.currentTimeMillis() - startTime;
 
                     log.info("转换完成: {}, 耗时: {}ms", finalRecord.getSourceFileName(), duration);
+                    if (Boolean.TRUE.equals(taskCancelFlags.get(String.valueOf(finalRecord.getId())))) {
+                        return; // 取消接口已写入终态
+                    }
                     finalRecord.setStatus("2");
                     finalRecord.setProgress(100);
                     pdfConvertRecordService.updatePdfConvertRecord(finalRecord);
 
                 } catch (Exception e) {
+                    if (Boolean.TRUE.equals(taskCancelFlags.get(String.valueOf(finalRecord.getId())))) return;
                     log.error("转换失败: {}", finalRecord.getSourceFileName(), e);
                     finalRecord.setStatus("3");
                     String errorMsg = e.getMessage();
@@ -338,6 +342,7 @@ public class DesktopApiController extends BaseController {
                 } finally {
                     // 清理线程引用
                     taskThreads.remove(String.valueOf(finalRecord.getId()));
+                    taskCancelFlags.remove(String.valueOf(finalRecord.getId()));
 
                     // 清理临时上传文件
                     try {
@@ -376,6 +381,26 @@ public class DesktopApiController extends BaseController {
         startPage();
         List<PdfConvertRecord> list = pdfConvertRecordService.selectPdfConvertRecordList(new PdfConvertRecord());
         return getDataTable(list);
+    }
+
+    /** 上传队列只查仍未结束的任务，避免每秒加载并排序全部历史记录。 */
+    @PostMapping("/record-statuses")
+    public AjaxResult recordStatuses(@RequestBody List<Long> ids) {
+        if (ids == null || ids.size() > 500 || ids.contains(null)) {
+            return AjaxResult.error("每次最多查询 500 个有效任务 ID");
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(ids)) {
+            PdfConvertRecord record = pdfConvertRecordService.selectPdfConvertRecordById(id);
+            if (record == null) continue;
+            Map<String, Object> row = new HashMap<>();
+            row.put("id", id);
+            row.put("status", record.getStatus());
+            row.put("progress", record.getProgress());
+            row.put("failReason", record.getFailReason());
+            rows.add(row);
+        }
+        return AjaxResult.success(rows);
     }
 
     /**
@@ -634,6 +659,19 @@ public class DesktopApiController extends BaseController {
             outDir.mkdirs();
         }
 
+        // 普通转换由任务服务统一扫描、排除输出目录、排序，避免两次遍历。
+        if (!"merge".equals(outputMode) && !"merge_ofd".equals(outputMode)) {
+            BatchTask task = batchTaskService.createTask(inputDir, finalOutputDir, outputMode,
+                    filenamePrefix, filenameSuffix, sortRule, folderCreateRule, pdfNameSource,
+                    splitType, splitStartPage, splitEndPage);
+            currentBatchTaskId = task.getId();
+            Map<String, Object> result = new HashMap<>();
+            result.put("fileCount", task.getFiles().size());
+            result.put("taskId", task.getId());
+            result.put("message", "已开始处理 " + task.getFiles().size() + " 个文件");
+            return AjaxResult.success(result);
+        }
+
         // 支持的文件扩展名
         List<String> supportedExts = Arrays.asList(".pdf", ".jpg", ".jpeg", ".tif", ".tiff", ".png", ".bmp",
                 ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".ofd");
@@ -643,6 +681,9 @@ public class DesktopApiController extends BaseController {
         List<File> fileList = new ArrayList<>();
         File excludedScanDir = isChildPath(outDir, inputDirectory) ? outDir : null;
         scanDirectoryRecursive(inputDirectory, supportedExts, fileList, excludedScanDir);
+        if ("merge".equals(outputMode)) {
+            fileList.removeIf(file -> "ofd".equalsIgnoreCase(getFileExtension(file.getName())));
+        }
         log.info("递归扫描目录完成，共找到 {} 个文件", fileList.size());
 
         if (fileList.isEmpty()) {
@@ -652,10 +693,7 @@ public class DesktopApiController extends BaseController {
         log.info("开始批量转换目录: {}, 文件数: {}, 输出目录: {}, 模式: {}, 规则: {}",
                 inputDir, fileList.size(), finalOutputDir, outputMode, folderCreateRule);
 
-        // 【新增】处理合并模式：先排序文件，然后逐个转换，最后合并
-        // 支持 merge (PDF) 和 merge_ofd (OFD) 两种合并模式
-        final boolean isMergeMode = "merge".equals(outputMode) || "merge_ofd".equals(outputMode);
-        final List<File> sortedFiles = new ArrayList<>(fileList);
+        final List<File> sortedFiles = fileList;
 
         // 根据排序规则对文件进行排序
         sortFiles(sortedFiles, sortRule);
@@ -668,63 +706,26 @@ public class DesktopApiController extends BaseController {
         final String finalPreserveInputDir = inputDir;
         final String finalInputDir = inputDir;
         final int finalFolderCreateRule = folderCreateRule;
-        final int finalPdfNameSource = pdfNameSource;
-
-        // 生成任务ID并设置取消标志
-        final String taskId = inputDir + "_" + System.currentTimeMillis();
+        final String taskId = UUID.randomUUID().toString();
         currentBatchTaskId = taskId;
         taskCancelFlags.put(taskId, false);
-        log.info("开始批量转换任务: taskId={}", taskId);
-
-        // 非合并模式接入批量任务中心：任务持久化，可暂停/续跑/失败重试；
-        // 合并模式仍走下方原有分组流程。记录仍逐文件写入，原轮询逻辑不受影响。
-        // 任务中心任务的结束清理不走下方 taskExecutor 的 finally，
-        // 由 activeBatchTaskId() 按任务真实状态判断并清掉 currentBatchTaskId。
-        if (!isMergeMode) {
-            try {
-                BatchTask batchTask = batchTaskService.createTask(inputDir, finalOutputDir, outputMode,
-                        filenamePrefix, filenameSuffix, sortRule, folderCreateRule, pdfNameSource,
-                        splitType, splitStartPage, splitEndPage);
-                currentBatchTaskId = batchTask.getId();
-                // 上面为旧流程预置的取消标志不再需要，避免泄漏并被误认作活动任务
-                taskCancelFlags.remove(taskId);
-                Map<String, Object> taskResult = new HashMap<>();
-                taskResult.put("fileCount", batchTask.getFiles().size());
-                taskResult.put("taskId", batchTask.getId());
-                taskResult.put("message", "已开始处理 " + batchTask.getFiles().size() + " 个文件");
-                return AjaxResult.success(taskResult);
-            } catch (IllegalArgumentException e) {
-                taskCancelFlags.remove(taskId);
-                if (taskId.equals(currentBatchTaskId)) {
-                    currentBatchTaskId = null;
-                }
-                return AjaxResult.error(e.getMessage());
-            }
-        }
-
+        MergeProgress progress = new MergeProgress();
+        mergeProgress.put(taskId, progress);
         taskExecutor.submit(() -> {
             try {
-            // 【修改】合并模式下按件号层（最后一级目录）分组处理
-            if (isMergeMode) {
                 processMergeByLastLevelDirectory(sortedFiles, finalOutputDirPath, finalPreserveInputDir,
                         finalInputDir, filenamePrefix, filenameSuffix, finalFolderCreateRule,
                         sortRule, taskId, outputMode);
-            } else {
-                // 非合并模式：逐个转换
-                processIndividualFiles(sortedFiles, finalOutputDirPath, finalPreserveInputDir,
-                        finalInputDir, filenamePrefix, filenameSuffix, finalFolderCreateRule,
-                        finalPdfNameSource, outputMode, taskId, splitType, splitStartPage, splitEndPage);
-            }
-
-            // 检查是否因取消而结束
-            boolean wasCancelled = Boolean.TRUE.equals(taskCancelFlags.get(taskId));
-            if (wasCancelled) {
-                log.info("任务已取消: taskId={}", taskId);
-            } else {
-                log.info("目录转换完成: {}", inputDir);
-            }
+                progress.status = Boolean.TRUE.equals(taskCancelFlags.get(taskId)) ? "CANCELLED"
+                        : progress.failed > 0 ? "COMPLETED_WITH_FAILURES" : "COMPLETED";
+            } catch (Exception e) {
+                progress.status = "FAILED";
+                log.error("合并任务失败", e);
             } finally {
-                // 清除任务状态
+                synchronized (finishedMerges) {
+                    finishedMerges.addLast(taskId);
+                    if (finishedMerges.size() > 32) mergeProgress.remove(finishedMerges.removeFirst());
+                }
                 taskCancelFlags.remove(taskId);
                 if (taskId.equals(currentBatchTaskId)) {
                     currentBatchTaskId = null;
@@ -734,6 +735,7 @@ public class DesktopApiController extends BaseController {
         });
 
         Map<String, Object> result = new HashMap<>();
+        result.put("taskId", taskId);
         result.put("fileCount", sortedFiles.size());
         result.put("message", "已开始处理 " + sortedFiles.size() + " 个文件");
         return AjaxResult.success(result);
@@ -741,6 +743,32 @@ public class DesktopApiController extends BaseController {
             log.error("目录转换请求处理失败: {}", inputDir, e);
             return AjaxResult.error("处理失败: " + e.getMessage());
         }
+    }
+
+    private static class MergeProgress {
+        volatile String status = "RUNNING";
+        volatile int total;
+        volatile int success;
+        volatile int failed;
+    }
+
+    private final Map<String, MergeProgress> mergeProgress = new ConcurrentHashMap<>();
+    private final Deque<String> finishedMerges = new ArrayDeque<>();
+
+    @GetMapping("/directory-status/{id}")
+    public AjaxResult directoryStatus(@PathVariable String id) {
+        MergeProgress merge = mergeProgress.get(id);
+        if (merge == null) {
+            BatchTask task = batchTaskService.findTask(id);
+            if (task == null) return AjaxResult.error("任务不存在，请检查转换记录");
+            return AjaxResult.success(batchTaskService.toView(task, false));
+        }
+        Map<String, Object> view = new HashMap<>();
+        view.put("status", merge.status);
+        view.put("total", merge.total);
+        view.put("success", merge.success);
+        view.put("failed", merge.failed);
+        return AjaxResult.success(view);
     }
 
     // ============ 辅助方法 ============
@@ -2299,6 +2327,8 @@ public class DesktopApiController extends BaseController {
         // 2. 每组分别处理
         int groupIndex = 0;
         int totalGroups = filesByParentPath.size();
+        MergeProgress progress = mergeProgress.get(taskId);
+        progress.total = totalGroups;
         int totalSuccess = 0;
         int totalFail = 0;
 
@@ -2323,11 +2353,14 @@ public class DesktopApiController extends BaseController {
                 MergeResult result = processSingleMergeGroup(groupFiles, outputDir, preserveInputDir, inputDir,
                         filenamePrefix, filenameSuffix, folderCreateRule, sortRule, lastDirName, taskId, outputMode);
 
+                if (result.merged) progress.success++;
+                else progress.failed++;
                 totalSuccess += result.successCount;
                 totalFail += result.failCount;
 
             } catch (Exception e) {
                 log.error("处理件号层 {} 合并失败", lastDirName, e);
+                progress.failed++;
                 totalFail += groupFiles.size();
             }
         }
@@ -2562,6 +2595,7 @@ public class DesktopApiController extends BaseController {
             cleanupTempFiles(tempPdfPaths, mergedFilePath);
         }
 
+        result.merged = "2".equals(mergeRecord.getStatus());
         return result;
     }
 
@@ -2588,192 +2622,6 @@ public class DesktopApiController extends BaseController {
             return reason.substring(0, MAX_FAIL_REASON_LENGTH) + "...";
         }
         return reason;
-    }
-
-    /**
-     * 处理非合并模式：逐个转换文件
-     */
-    private void processIndividualFiles(List<File> sortedFiles, String outputDir,
-                                         String preserveInputDir, String inputDir,
-                                         String filenamePrefix, String filenameSuffix,
-                                         int folderCreateRule, int pdfNameSource,
-                                         String outputMode, String taskId,
-                                         String splitType, Integer splitStartPage, Integer splitEndPage) {
-        int successCount = 0;
-        int failCount = 0;
-
-        for (File file : sortedFiles) {
-            if (Boolean.TRUE.equals(taskCancelFlags.get(taskId))) {
-                log.info("任务被取消，停止处理: taskId={}, 已处理: {}", taskId, successCount + failCount);
-                break;
-            }
-
-            PdfConvertRecord record = null;
-            String fileName = file.getName();
-            try {
-                String extension = getFileExtension(fileName).toLowerCase();
-                log.info("处理文件: {}", fileName);
-
-                // 计算相对路径
-                String preservePath = "";
-                if ((folderCreateRule >= 3 && folderCreateRule <= 7) && StringUtils.isNotEmpty(preserveInputDir)) {
-                    preservePath = PdfOutputPathBuilder.buildPreservePath(preserveInputDir, file.getAbsolutePath());
-                }
-
-                // 构建输出路径
-                // 对于规则1和规则2，不使用buildOutputDir预先构建路径
-                // 这些规则需要根据源文件的父目录路径结构来构建档号，由convertToDirectory方法处理
-                String actualOutputDir;
-                if (folderCreateRule == 1 || folderCreateRule == 2) {
-                    // 规则1和2：直接使用输出目录，让convertToDirectory处理档号构建
-                    actualOutputDir = outputDir;
-                } else {
-                    // 其他规则：使用PdfOutputPathBuilder构建输出路径
-                    actualOutputDir = PdfOutputPathBuilder.buildOutputDir(
-                            outputDir, file.getAbsolutePath(), folderCreateRule, preservePath);
-                }
-
-                // 获取PDF文件名
-                String pdfBaseName;
-                if ((folderCreateRule == 3 || folderCreateRule == 4
-                        || folderCreateRule == 6 || folderCreateRule == 7)
-                        && StringUtils.isNotEmpty(inputDir)) {
-                    pdfBaseName = PdfOutputPathBuilder.buildPdfNameFromPath(inputDir, file.getAbsolutePath());
-                } else if (folderCreateRule == 5) {
-                    // 规则5：保持输入目录结构，使用源文件名（避免同一文件夹下的文件覆盖）
-                    pdfBaseName = getFileNameWithoutExtension(fileName);
-                } else {
-                    pdfBaseName = PdfOutputPathBuilder.getPdfBaseName(actualOutputDir, file.getAbsolutePath(), pdfNameSource);
-                }
-
-                // 确保输出目录存在
-                File actualOutputDirFile = new File(actualOutputDir);
-                if (!actualOutputDirFile.exists()) {
-                    actualOutputDirFile.mkdirs();
-                }
-
-                // 构建目标文件名
-                StringBuilder targetFileNameBuilder = new StringBuilder();
-                if (StringUtils.isNotEmpty(filenamePrefix)) {
-                    targetFileNameBuilder.append(FileNameValidator.sanitizeFileName(filenamePrefix));
-                }
-                targetFileNameBuilder.append(FileNameValidator.sanitizeFileName(pdfBaseName));
-                if (StringUtils.isNotEmpty(filenameSuffix)) {
-                    targetFileNameBuilder.append(FileNameValidator.sanitizeFileName(filenameSuffix));
-                }
-                String targetExt = ".pdf";
-                if ("ofd".equals(extension) || (outputMode != null && outputMode.toLowerCase().contains("ofd"))) {
-                    targetExt = ".ofd";
-                }
-                targetFileNameBuilder.append(targetExt);
-                String targetFileName = targetFileNameBuilder.toString();
-
-                record = new PdfConvertRecord();
-                record.setSourceFileName(fileName);
-                record.setSourceFilePath(file.getAbsolutePath());
-                record.setTargetFileName(targetFileName);
-                record.setTargetFilePath(actualOutputDir + File.separator + targetFileName);
-
-                String convertType = getConvertType(extension);
-                if (".ofd".equals(targetExt)) {
-                    if ("PDF-OCR".equals(convertType)) {
-                        convertType = "OFD-DOUBLE";
-                    } else if (convertType.endsWith("-PDF")) {
-                        convertType = convertType.substring(0, convertType.length() - 4) + "-OFD";
-                    } else if ("UNKNOWN".equals(convertType)) {
-                        convertType = "OFD-DOUBLE";
-                    }
-                }
-                record.setConvertType(convertType);
-                record.setStatus("1");
-                record.setProgress(0);
-                record.setCreateBy("desktop");
-
-                pdfConvertRecordService.insertPdfConvertRecord(record);
-
-                // 执行转换
-                long startTime = System.currentTimeMillis();
-                if (folderCreateRule == 1 || folderCreateRule == 2) {
-                    // 规则1/2：不传递targetFileName，让convertToDirectory根据档号结构和前缀后缀构建完整路径
-                    pdfConvertSimpleService.convertToDirectory(
-                            file.getAbsolutePath(),
-                            actualOutputDir,
-                            fileName,
-                            outputMode,
-                            filenamePrefix,
-                            filenameSuffix,
-                            folderCreateRule,
-                            pdfNameSource,
-                            null,
-                            splitType,
-                            splitStartPage,
-                            splitEndPage
-                    );
-                } else if (folderCreateRule == 3 || folderCreateRule == 4
-                        || folderCreateRule == 6 || folderCreateRule == 7) {
-                    // 规则3/4/6/7：传递targetFileName给convertToDirectory
-                    pdfConvertSimpleService.convertToDirectory(
-                            file.getAbsolutePath(),
-                            actualOutputDir,
-                            fileName,
-                            outputMode,
-                            filenamePrefix,
-                            filenameSuffix,
-                            folderCreateRule,
-                            pdfNameSource,
-                            targetFileName,
-                            splitType,
-                            splitStartPage,
-                            splitEndPage
-                    );
-                } else {
-                    // 规则0/5：不传递targetFileName，让convertToDirectory自己决定文件名
-                    pdfConvertSimpleService.convertToDirectory(
-                            file.getAbsolutePath(),
-                            actualOutputDir,
-                            fileName,
-                            outputMode,
-                            filenamePrefix,
-                            filenameSuffix,
-                            folderCreateRule,
-                            pdfNameSource,
-                            null,
-                            splitType,
-                            splitStartPage,
-                            splitEndPage
-                    );
-                }
-                long duration = System.currentTimeMillis() - startTime;
-
-                // 更新记录为成功
-                record.setStatus("2");
-                record.setProgress(100);
-                record.setDuration((int) duration);
-                pdfConvertRecordService.updatePdfConvertRecord(record);
-
-                successCount++;
-                log.info("转换完成: {}, 耗时: {}ms", fileName, duration);
-
-            } catch (Exception e) {
-                log.error("转换失败: {}", fileName, e);
-                failCount++;
-                try {
-                    if (record != null && record.getId() != null) {
-                        record.setStatus("3");
-                        String errorMsg = e.getMessage();
-                        if (errorMsg != null && errorMsg.length() > MAX_FAIL_REASON_LENGTH) {
-                            errorMsg = errorMsg.substring(0, MAX_FAIL_REASON_LENGTH) + "...";
-                        }
-                        record.setFailReason(errorMsg);
-                        pdfConvertRecordService.updatePdfConvertRecord(record);
-                    }
-                } catch (Exception ex) {
-                    log.error("记录失败信息失败", ex);
-                }
-            }
-        }
-
-        log.info("非合并模式处理完成，成功: {}, 失败: {}", successCount, failCount);
     }
 
     /**
@@ -2815,6 +2663,7 @@ public class DesktopApiController extends BaseController {
      * 合并结果内部类
      */
     private static class MergeResult {
+        boolean merged;
         int successCount = 0;
         int failCount = 0;
     }

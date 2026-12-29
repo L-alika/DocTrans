@@ -57,9 +57,6 @@ async function generateIcons() {
         console.log(`✓ Generated icon-${size}.png from ${iconSource.label}`);
     }
 
-    console.log('\n注意: Windows .ico 文件需要使用在线工具或额外工具转换');
-    console.log('推荐使用: https://convertio.co/zh/png-ico/');
-    console.log('将生成的 icon-256.png 转换为 icon.ico');
 }
 
 generateIcons().catch(err => {
