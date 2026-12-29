@@ -2,7 +2,7 @@
 
 ## 一、软件简介
 
-档通 DocTrans（原名「格式转换工具」/ PDFUtil）是一款用于**档案数字化**的桌面软件，可以将扫描的图片（JPG、PNG等）转换为标准的PDF文件，同时支持Word、Excel等Office文档的转换。
+档通 DocTrans是一款用于**档案数字化**的桌面软件，可以将扫描的图片（JPG、PNG等）转换为标准的PDF文件，同时支持Word、Excel等Office文档的转换。
 
 ### 1.1 主要功能
 
