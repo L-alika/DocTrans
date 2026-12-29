@@ -38,7 +38,7 @@ java LicenseGenerator keygen
 
 二选一，配置后重新打包分发：
 
-方式 A：`pdfutil-admin/src/main/resources/application.yml`
+方式 A：`doctrans-admin/src/main/resources/application.yml`
 
 ```yaml
 pdfutil:

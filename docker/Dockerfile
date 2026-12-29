@@ -2,7 +2,7 @@
 # 阶段1: 复制已编译的 jar
 # =========================
 FROM scratch AS builder
-COPY pdfutil-admin/target/pdfutil-admin.jar /app/pdfutil-admin.jar
+COPY doctrans-admin/target/doctrans-admin.jar /app/doctrans-admin.jar
 
 # =========================
 # 阶段2: 运行环境基础镜像
@@ -73,7 +73,7 @@ EOF
 # =========================
 RUN mkdir -p /opt/pdfutil/pdf/upload /opt/pdfutil/pdf/output /opt/pdfutil/logs /tmp/ocr-temp /opt/pdfutil/models
 WORKDIR /opt/pdfutil
-COPY --from=builder /app/pdfutil-admin.jar ./app.jar
+COPY --from=builder /app/doctrans-admin.jar ./app.jar
 
 # 创建验证脚本
 RUN echo "#!/bin/bash" > /verify.sh && \

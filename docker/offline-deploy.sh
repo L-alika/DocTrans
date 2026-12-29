@@ -195,7 +195,7 @@ package_deployment() {
 
     # 复制必要文件
     mkdir -p "$TEMP_DIR/pdfUtil/docker"
-    cp -r "$PROJECT_ROOT"/{pdfutil-admin,pdfutil-common,pdfutil-framework,pdfutil-pdf,pom.xml} "$TEMP_DIR/pdfUtil/"
+    cp -r "$PROJECT_ROOT"/{doctrans-admin,doctrans-common,doctrans-framework,doctrans-pdf,pom.xml} "$TEMP_DIR/pdfUtil/"
     cp -r "$SCRIPT_DIR"/{docker-compose.yml,mysql,redis} "$TEMP_DIR/pdfUtil/docker/"
     cp "$0" "$TEMP_DIR/pdfUtil/docker/"
 

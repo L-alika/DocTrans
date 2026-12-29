@@ -204,7 +204,7 @@
             <!-- 核心模块-->
             <dependency>
                 <groupId>com.pdfutil</groupId>
-                <artifactId>pdfutil-framework</artifactId>
+                <artifactId>doctrans-framework</artifactId>
                 <version>${pdfutil.version}</version>
             </dependency>
 
@@ -212,14 +212,14 @@
             <!-- PDF转换模块-->
             <dependency>
                 <groupId>com.pdfutil</groupId>
-                <artifactId>pdfutil-pdf</artifactId>
+                <artifactId>doctrans-pdf</artifactId>
                 <version>${pdfutil.version}</version>
             </dependency>
 
             <!-- 通用工具-->
             <dependency>
                 <groupId>com.pdfutil</groupId>
-                <artifactId>pdfutil-common</artifactId>
+                <artifactId>doctrans-common</artifactId>
                 <version>${pdfutil.version}</version>
             </dependency>
 
@@ -248,10 +248,10 @@
     </dependencyManagement>
 
     <modules>
-        <module>pdfutil-admin</module>
-        <module>pdfutil-framework</module>
-        <module>pdfutil-common</module>
-        <module>pdfutil-pdf</module>
+        <module>doctrans-admin</module>
+        <module>doctrans-framework</module>
+        <module>doctrans-common</module>
+        <module>doctrans-pdf</module>
     </modules>
     <packaging>pom</packaging>
 

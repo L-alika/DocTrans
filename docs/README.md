@@ -8,12 +8,12 @@
 | 文档 | 内容 | 入口 |
 |------|------|------|
 | [文档预览](document-preview.md) | PDF/Office 预览路径、DOCX 分页渲染与布局 | 文档管理预览 |
-| [转换前质检](preflight-qc.md) | DPI/空白/模糊等检测项、默认阈值、报告 | Electron 页签、Vue 质检页 |
+| [转换前质检](preflight-qc.md) | DPI/空白/模糊等检测项、默认阈值、报告 | Electron 页签 |
 | [OCR 校对台](ocr-proofreading.md) | 逐行校对、低置信度标色、重建双层 PDF、数据文件 | 校对页 |
 | [档案元数据模板](metadata-templates.md) | 模板字段、批量套用/著录、目录导入导出 | 元数据页 |
-| [PDF 工具箱](pdf-toolbox.md) | 压缩/加密解密/水印/页码/书签/页面操作参数 | Vue 工具箱页、Electron 页签 |
+| [PDF 工具箱](pdf-toolbox.md) | 压缩/加密解密/水印/页码/书签/页面操作参数 | Electron 页签 |
 | [全文检索](fulltext-search.md) | Lucene 本地索引（默认）、ES 可选后端、查询语法 | 搜索页、Electron 页签 |
-| [文件夹监控](folder-watch.md) | 监控规则、稳定检测、去重、处置与退避重试 | Vue 监控页、Electron 页签 |
+| [文件夹监控](folder-watch.md) | 监控规则、稳定检测、去重、处置与退避重试 | Electron 页签 |
 | [OFD 输出](ofd-export.md) | 输入/模式矩阵、文本层来源、产物校验、失败行为 | 转换输出模式 |
 | [表格识别转 Excel](table-ocr.md) | 行框聚类、可编辑预览、xlsx/CSV 导出与限制 | 表格识别页、Electron 页签 |
 | [授权说明书](license-guide.md) | ECDSA 签名原理、发码、公钥注入、旧码过渡与关闭 legacy | 激活页、发码工具 |

@@ -9,7 +9,7 @@
     </parent>
     <modelVersion>4.0.0</modelVersion>
     <packaging>jar</packaging>
-    <artifactId>pdfutil-admin</artifactId>
+    <artifactId>doctrans-admin</artifactId>
 
     <description>
         格式转换工具桌面应用 - Web服务入口
@@ -46,13 +46,13 @@
         <!-- 核心模块 -->
         <dependency>
             <groupId>com.pdfutil</groupId>
-            <artifactId>pdfutil-framework</artifactId>
+            <artifactId>doctrans-framework</artifactId>
         </dependency>
 
         <!-- PDF转换模块 -->
         <dependency>
             <groupId>com.pdfutil</groupId>
-            <artifactId>pdfutil-pdf</artifactId>
+            <artifactId>doctrans-pdf</artifactId>
         </dependency>
 
     </dependencies>

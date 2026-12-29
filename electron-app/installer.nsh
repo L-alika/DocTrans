@@ -420,7 +420,7 @@
     FileWrite $0 "LogsDir=$DataDir\logs$\r$\n"
     FileWrite $0 "ModelsDir=$INSTDIR\resources\models$\r$\n"
     FileWrite $0 "ScriptsDir=$INSTDIR\resources\scripts$\r$\n"
-    FileWrite $0 "JarPath=$INSTDIR\resources\pdfutil-admin.jar$\r$\n"
+    FileWrite $0 "JarPath=$INSTDIR\resources\doctrans-admin.jar$\r$\n"
     FileWrite $0 "JavaExe=$RuntimeDir\jdk\bin\java.exe$\r$\n"
     FileWrite $0 "PythonExe=$RuntimeDir\python\python.exe$\r$\n"
     FileWrite $0 "PopplerBin=$RuntimeDir\poppler\Library\bin$\r$\n"
@@ -490,14 +490,14 @@
 !macroend
 
 !macro customUnInstall
-  ; 只停止本应用进程；Java 只停命令行含 pdfutil-admin.jar 的后端，不动其他 Java 程序。
+  ; 只停止本应用进程；Java 只停命令行含 doctrans-admin.jar 的后端，不动其他 Java 程序。
   ; 全部经 nsExec 静默执行（PowerShell 隐藏窗口），卸载过程不弹黑框。
   DetailPrint "正在停止档通 DocTrans 进程..."
   nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM "DocTrans.exe" /F'
   Pop $0
   nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM "PDF-APP.exe" /F'
   Pop $0
-  nsExec::ExecToLog `"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'java.exe' -and $$_.CommandLine -like '*pdfutil-admin.jar*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+  nsExec::ExecToLog `"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'java.exe' -and $$_.CommandLine -like '*doctrans-admin.jar*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
   Pop $0
 
   ; 清理旧版遗留快捷方式（本版快捷方式由 electron-builder 删除）

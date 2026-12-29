@@ -13,7 +13,7 @@
 
 - [ ] `electron-app/package.json` 的 `version` 为目标版本（发布唯一来源，
       tag 与之不一致时 Release 工作流会失败）。
-- [ ] `pdfutil-pdf-ui/package.json`、`application.yml` 的 `pdfutil.version`、
+- [ ] `application.yml` 的 `pdfutil.version`、
       根 `package.json`、README 页脚与之相同。
 - [ ] 两个 `package-lock.json` 根 version 已同步（在对应目录跑
       `npm install --package-lock-only` 后确认 diff 只有版本字段）。

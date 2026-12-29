@@ -70,8 +70,8 @@ jobs:
         run: |
           mvn -B -DskipTests package
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path pdfutil-admin/target/pdfutil-admin.jar)) {
-            Write-Error 'pdfutil-admin/target/pdfutil-admin.jar 未生成，electron-builder 无法打包。'
+          if (-not (Test-Path doctrans-admin/target/doctrans-admin.jar)) {
+            Write-Error 'doctrans-admin/target/doctrans-admin.jar 未生成，electron-builder 无法打包。'
             exit 1
           }
 

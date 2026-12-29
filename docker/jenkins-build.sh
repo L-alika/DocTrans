@@ -19,12 +19,12 @@ echo "🔧 开始编译 jar 包..."
 mvn clean package -DskipTests=true
 
 # 3. 检查编译结果
-if [ ! -f "pdfutil-admin/target/pdfutil-admin.jar" ]; then
-  echo "❌ 编译失败：pdfutil-admin.jar 未找到"
+if [ ! -f "doctrans-admin/target/doctrans-admin.jar" ]; then
+  echo "❌ 编译失败：doctrans-admin.jar 未找到"
   exit 1
 fi
 
-echo "✅ 编译成功：pdfutil-admin.jar"
+echo "✅ 编译成功：doctrans-admin.jar"
 
 # 4. 准备Docker环境（可选，如果 Dockerfile 直接从 target 复制则不需要）
 # cd docker
@@ -32,7 +32,7 @@ echo "✅ 编译成功：pdfutil-admin.jar"
 # mkdir -p ./jar
 #
 # # 复制 Jar 包到 docker 目录
-# cp ../pdfutil-admin/target/pdfutil-admin.jar ./jar/
+# cp ../doctrans-admin/target/doctrans-admin.jar ./jar/
 
 # 5. 构建 Docker 镜像
 echo "🐳 开始构建 Docker 镜像..."

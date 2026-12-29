@@ -67,10 +67,10 @@ if exist "%DEPS_DIR%" (
 echo.
 echo [3/3] 检查后端 JAR...
 echo.
-if exist "%~dp0..\pdfutil-admin\target\pdfutil-admin.jar" (
-    echo [OK] pdfutil-admin\target\pdfutil-admin.jar
+if exist "%~dp0..\doctrans-admin\target\doctrans-admin.jar" (
+    echo [OK] doctrans-admin\target\doctrans-admin.jar
 ) else (
-    echo [MISSING] pdfutil-admin\target\pdfutil-admin.jar（请先在仓库根目录执行 mvn package）
+    echo [MISSING] doctrans-admin\target\doctrans-admin.jar（请先在仓库根目录执行 mvn package）
     set /a MISSING_COUNT+=1
 )
 

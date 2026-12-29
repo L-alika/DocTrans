@@ -30,7 +30,7 @@ const { spawnSync } = require('child_process');
 const APP_DIR = path.join(__dirname, '..');
 const EMBEDDED_DIR = path.join(APP_DIR, 'embedded');
 const DEPLOY_DIR = path.join(APP_DIR, 'deploy-package');
-const JAR_PATH = path.join(APP_DIR, '..', 'pdfutil-admin', 'target', 'pdfutil-admin.jar');
+const JAR_PATH = path.join(APP_DIR, '..', 'doctrans-admin', 'target', 'doctrans-admin.jar');
 
 // 与 installer.nsh 引用的文件名保持一致，改名必须两边同步。
 const ARTIFACTS = [
@@ -362,9 +362,9 @@ function collectProblems(opts) {
   checkWheels(problems);
   checkBootstrap(problems);
   if (fileOk(JAR_PATH, 1024)) {
-    console.log('[OK] pdfutil-admin/target/pdfutil-admin.jar');
+    console.log('[OK] doctrans-admin/target/doctrans-admin.jar');
   } else {
-    problems.push('缺少后端 JAR: pdfutil-admin/target/pdfutil-admin.jar（请先在仓库根目录执行 mvn package）');
+    problems.push('缺少后端 JAR: doctrans-admin/target/doctrans-admin.jar（请先在仓库根目录执行 mvn package）');
   }
   return { problems, warnings };
 }

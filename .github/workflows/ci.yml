@@ -37,13 +37,13 @@ jobs:
         run: |
           mvn -B -DskipTests package
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path pdfutil-admin/target/pdfutil-admin.jar)) {
-            Write-Error 'pdfutil-admin/target/pdfutil-admin.jar 未生成。'
+          if (-not (Test-Path doctrans-admin/target/doctrans-admin.jar)) {
+            Write-Error 'doctrans-admin/target/doctrans-admin.jar 未生成。'
             exit 1
           }
 
   frontend:
-    name: Frontend build
+    name: Electron check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -54,14 +54,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
-          cache-dependency-path: pdfutil-pdf-ui/package-lock.json
-
-      - name: Build Vue frontend
-        working-directory: pdfutil-pdf-ui
-        run: |
-          npm ci
-          npm run build
 
       - name: Check Electron scripts syntax
         run: |

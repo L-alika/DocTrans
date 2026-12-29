@@ -12,11 +12,9 @@
 | 位置 | 审查时 | 处理 |
 |------|--------|------|
 | `electron-app/package.json` `version` | 1.2.0 | 发布版本唯一来源，tag 必须与之相同 |
-| `pdfutil-pdf-ui/package.json` `version` | 1.0.0 | 已同步为 1.2.0 |
-| `pdfutil-admin/.../application.yml` `pdfutil.version` | 1.0.0 | 已同步为 1.2.0（copyrightYear 同步 2026） |
+| `doctrans-admin/.../application.yml` `pdfutil.version` | 1.0.0 | 已同步为 1.2.0（copyrightYear 同步 2026） |
 | 根目录 `package.json` | 无 name/version | 已补 name/version/private（仅 iconv-lite 依赖） |
 | `README.md` 页脚 | v1.0 | 已更新为 v1.2.0 |
-| `electron-app/package-lock.json`、`pdfutil-pdf-ui/package-lock.json` 根 version | 1.0.0 | 未手改锁文件；下次在对应目录跑 `npm install --package-lock-only` 时自动同步，属遗留项 |
 | 根 `pom.xml` 及各模块 `version`/`pdfutil.version` | 4.8.2 | 内部 Maven 模块版本（源自脚手架），与产品版本是两套编号；改动会影响构件名/打包脚本引用，本次不改，建议在发布清单中注明区别即可 |
 | `操作手册.md` 页脚 | v1.0 / 适用 v1.0.0+ | 手册正文仍是 v1.0 基线，未只改页脚冒充更新；新功能章节补齐后再同步，遗留项 |
 
@@ -41,14 +39,12 @@
 | Tess4J / OFDRW / TwelveMonkeys | 5.7.0 / 2.0.7 / 3.12.0 | 相对新；OFDRW 产物兼容性靠实机阅读器验证，不靠升版 | 低 |
 | ehcache、bcprov 等传递依赖 | 由 Boot 2.7 BOM 决定 | 未逐项核对实际解析版本，待用 `mvn dependency:tree` + 扫描工具核查 | 待核查 |
 
-## 前端（pdfutil-pdf-ui，锁文件实际解析版本）
 
 `package.json` 的 `^` 范围下限偏旧，但锁文件已解析到较新版本，实际构建以
 锁文件为准；建议把下限抬到锁文件版本附近，避免删锁重装时回退到旧版。
 
 | 依赖 | 锁文件 | 风险与建议 | 优先级 |
 |------|--------|-----------|--------|
-| Vue / Vue Router / Pinia | 3.5.27 / 4.6.4 / 2.3.1 | 新，常规跟随 | 低 |
 | Element Plus | 2.13.1 | 新，常规跟随 | 低 |
 | axios | 1.13.4 | 新；请求层注意保持本机令牌注入逻辑 | 低 |
 | DOMPurify / marked | 3.5.1 / 18.1.1 | XSS 防护关键件（Markdown 渲染）：保持 DOMPurify 跟随最新补丁版，待核查是否有更新补丁 | 中 |
