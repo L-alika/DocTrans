@@ -52,3 +52,26 @@ test('Office keeps verified legacy cache and retries a 500 on a mirror', async t
   assert.deepEqual(calls, [artifact.url, artifact.mirrors[0]]);
   assert.deepEqual(fs.readFileSync(target), current);
 });
+
+test('extracts only portable NSIS-capable tools and reuses them offline', async t => {
+  const {ensure7z} = require('../electron-app/scripts/fetch-embedded.js');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), '测试 tools-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  let downloads = 0;
+  const run = (exe, args) => {
+    if (exe !== 'msiexec.exe') return {status:0, stdout:exe.startsWith(dir) ? 'NSIS' : 'zip'};
+    assert.equal(args[0], '/a');
+    const target = path.join(args[2].slice('TARGETDIR='.length), '7-Zip');
+    fs.mkdirSync(target);
+    for (const file of ['7z.exe','7z.dll','extra']) fs.writeFileSync(path.join(target,file), 'fixture');
+    return {status:0};
+  };
+  const fetch = async () => { downloads++; };
+  const local = await ensure7z(dir, run, fetch);
+  assert.equal(await ensure7z(dir, run, fetch), local);
+  assert.equal(downloads, 1);
+  assert.deepEqual(fs.readdirSync(path.dirname(local)).sort(), ['7z.dll','7z.exe']);
+  assert.deepEqual(fs.readdirSync(dir), ['tools']);
+  assert.equal(await ensure7z(dir, () => ({status:0,stdout:'NSIS'}), fetch), local);
+});
