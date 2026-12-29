@@ -24,3 +24,31 @@ test('JDK retries across origins, resumes, rejects corruption and reuses verifie
   for (let i=0;i<2;i++) await fetchArtifact(artifact, false, run, async()=>{}, dir);
   assert.equal(calls, 3);
 });
+
+test('Office keeps verified legacy cache and retries a 500 on a mirror', async t => {
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'office-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const digest = data => createHash('sha256').update(data).digest('hex');
+  const old = Buffer.from('d0cf11e000', 'hex');
+  const current = Buffer.from('d0cf11e001', 'hex');
+  const target = require('node:path').join(dir, 'office.msi');
+  const artifact = {file:'office.msi', label:'Office', magic:'msi', minBytes:4,
+    url:'https://primary.test', mirrors:['https://mirror.test'],
+    sha256:digest(current), legacySha256:digest(old)};
+  const calls = [];
+  const run = (_, args) => {
+    calls.push(args.at(-1));
+    if (calls.length === 1) return {status:22};
+    fs.writeFileSync(args[args.indexOf('-o')+1], current);
+    return {status:0};
+  };
+  const fetch = () => fetchArtifact(artifact, false, run, async()=>{}, dir);
+  fs.writeFileSync(target, old);
+  await fetch();
+  assert.equal(calls.length, 0);
+  fs.appendFileSync(target, 'corrupt');
+  await fetch();
+  await fetch();
+  assert.deepEqual(calls, [artifact.url, artifact.mirrors[0]]);
+  assert.deepEqual(fs.readFileSync(target), current);
+});
