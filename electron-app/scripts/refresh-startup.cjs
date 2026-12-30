@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
 const payload = path.join(dist, 'win-unpacked');
 const target = path.join(payload, 'resources', 'app.asar');
-const files = ['main.js', 'src/backend-startup.cjs', 'src/desktop-runtime.cjs', 'src/license.html', 'src/index.html'];
+const files = ['main.js', 'src/backend-startup.cjs', 'src/desktop-runtime.cjs', 'src/license.html', 'src/login.html', 'src/access.css', 'src/index.html'];
 const locked = error => ['EPERM', 'EACCES', 'EBUSY'].includes(error.code);
 
 async function replaceArchive(source, destination, rename = fs.promises.rename, wait = delay) {

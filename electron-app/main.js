@@ -329,10 +329,10 @@ function createLicenseWindow() {
 
     licenseWindow = new BrowserWindow({
         icon: windowIcon,
-        width: 600,
-        height: 700,
-        resizable: false,
-        maximizable: false,
+        width: 500,
+        height: 590,
+        resizable: true,
+        maximizable: true,
         minimizable: true,
         title: `设备授权 - ${APP_DISPLAY_NAME}`,
         webPreferences: {
@@ -654,13 +654,13 @@ function createLoginWindow() {
 
     loginWindow = new BrowserWindow({
         icon: windowIcon,
-        width: 520,
-        height: 750,
-        minWidth: 480,
-        minHeight: 700,
+        width: 460,
+        height: 520,
+        minWidth: 320,
+        minHeight: 360,
         title: `登录 - ${APP_DISPLAY_NAME}`,
-        resizable: false,
-        maximizable: false,
+        resizable: true,
+        maximizable: true,
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,

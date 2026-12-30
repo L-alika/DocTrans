@@ -16,26 +16,12 @@ if not defined JAVA_BIN for %%R in ("%ProgramFiles%\Java" "%ProgramFiles%\Eclips
 )
 if not defined JAVA_BIN goto nojava
 
-echo [JDK] "%JAVA_BIN%\java.exe"
-if exist "license-private.txt" goto issue
-if exist "license-public.txt" goto restore
-if defined PDFUTIL_LICENSE_PUBLIC_KEY goto restore
-
-echo No license keys found.
-echo If you have issued licenses before, press N and restore your original keys.
-choice /C YN /M "First use only - create a new key pair?"
-if not "%ERRORLEVEL%"=="1" goto cancel
-"%JAVA_BIN%\java.exe" -Dfile.encoding=UTF-8 -cp "%JAVA_BIN%" LicenseGenerator.java keygen
-if errorlevel 1 goto keyerror
-if not exist "license-private.txt" goto keyerror
-if not exist "license-public.txt" goto keyerror
-echo Keep license-private.txt private and back it up securely.
-echo Configure DocTrans with the public key from license-public.txt.
-
-:issue
-"%JAVA_BIN%\java.exe" -Dfile.encoding=UTF-8 -cp "%JAVA_BIN%" LicenseGenerator.java
+title DocTrans - License Generator
+"%JAVA_BIN%\java.exe" -Dfile.encoding=UTF-8 -cp "%JAVA_BIN%" LicenseGenerator.java --gui
 set "RESULT=%ERRORLEVEL%"
-goto done
+popd
+if not "%RESULT%"=="0" pause
+exit /b %RESULT%
 
 :probe
 if not exist "%~1\java.exe" exit /b 0
@@ -43,22 +29,6 @@ rem Java 11 introduced source-file mode. Verify both that option and the compile
 "%~1\java.exe" --source 11 --describe-module jdk.compiler >nul 2>&1
 if not errorlevel 1 set "JAVA_BIN=%~f1"
 exit /b 0
-
-:restore
-echo Public key found. Restore the matching license-private.txt in this folder:
-echo "%CD%"
-set "RESULT=1"
-goto done
-
-:cancel
-echo Cancelled. No keys created.
-set "RESULT=1"
-goto done
-
-:keyerror
-echo Key setup failed. Check the files and folder permissions.
-set "RESULT=1"
-goto done
 
 :missing
 echo Missing tools\license-generator\LicenseGenerator.java
