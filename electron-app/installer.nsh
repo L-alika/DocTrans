@@ -1,6 +1,11 @@
 Unicode true
+ManifestDPIAware true
+!include "nsDialogs.nsh"
 RequestExecutionLevel user
 Name "档通 DocTrans"
+!ifndef OUTPUT_NAME
+  !define OUTPUT_NAME "DocTrans-Setup-${VERSION}.exe"
+!endif
 OutFile "dist\${OUTPUT_NAME}"
 !ifdef FAST
   SetCompressor /FINAL zlib
@@ -19,9 +24,7 @@ ShowUninstDetails show
 !include "x64.nsh"
 !define APPKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DocTrans"
 !define MUI_ABORTWARNING
-!define MUI_DIRECTORYPAGE_TEXT_TOP "请选择非 C 盘上的专用文件夹。程序、运行库和默认输出都保存在这里。请勿选择盘符根目录。"
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateLocation
-!insertmacro MUI_PAGE_DIRECTORY
+Page custom ShowLocation LeaveLocation
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\DocTrans.exe"
 !insertmacro MUI_PAGE_FINISH
@@ -34,6 +37,103 @@ ShowUninstDetails show
 Var DataDir
 Var Migrated
 Var RuntimeDir
+
+Var LocationEdit
+Var SpaceLabel
+
+Function ShowLocation
+  !insertmacro MUI_HEADER_TEXT "选择安装位置" "可以使用非 C 盘的任意可写子目录。"
+  nsDialogs::Create 1018
+  Pop $0
+  StrCmp $0 error 0 +2
+    Abort
+  ${NSD_CreateLabel} 0 4u 100% 14u "安装目录"
+  Pop $0
+  ${NSD_CreateDirRequest} 0 20u 73% 15u "$INSTDIR"
+  Pop $LocationEdit
+  ${NSD_CreateBrowseButton} 75% 19u 25% 17u "选择文件夹…"
+  Pop $0
+  ${NSD_OnClick} $0 BrowseLocation
+  ${NSD_CreateLabel} 0 44u 100% 29u "可直接输入完整路径，例如 D:\Tools\DocTrans。$\r$\n浏览时选中 D:\Tools 即可，安装程序会创建 DocTrans 子目录。"
+  Pop $0
+  ${NSD_CreateLabel} 0 84u 100% 17u ""
+  Pop $SpaceLabel
+  ${NSD_CreateLabel} 0 105u 100% 24u "请选择空目录。程序、运行库和默认输出将保存在此处。"
+  Pop $0
+  ${NSD_OnChange} $LocationEdit UpdateSpace
+  Push $LocationEdit
+  Call UpdateSpace
+  nsDialogs::Show
+FunctionEnd
+
+Function UpdateSpace
+  Pop $0
+  ${NSD_GetText} $LocationEdit $1
+  ${GetRoot} "$1" $2
+  SectionGetSize 0 $3
+  IntOp $3 $3 / 1024
+  IntOp $3 $3 + 1
+  StrCpy $4 "所需空间约 $3 MB"
+  StrLen $0 $2
+  ${If} $0 == 2
+    StrCpy $2 "$2\"
+    System::Call 'kernel32::GetDiskFreeSpaceExW(w r2, *l .r5, p 0, p 0)i.r0'
+    ${If} $0 != 0
+      System::Int64Op $5 / 1048576
+      Pop $5
+      StrCpy $4 "$4     可用空间 $5 MB"
+    ${EndIf}
+  ${EndIf}
+  ${NSD_SetText} $SpaceLabel "$4"
+FunctionEnd
+
+Function BrowseLocation
+  Pop $0
+  ; IFileOpenDialog with FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM.
+  System::Call 'ole32::CoCreateInstance(g "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}", p 0, i 1, g "{D57C7288-D4AD-4768-BE02-9D969532D960}", *p .r0)i.r1'
+  StrCmp $1 0 0 unavailable
+  System::Call '$0->10(*i .r1)i.r2'
+  StrCmp $2 0 0 failed
+  IntOp $1 $1 | 0x60
+  System::Call '$0->9(i r1)i.r2'
+  StrCmp $2 0 0 failed
+  System::Call '$0->17(w "选择安装位置 · 将自动添加 DocTrans 子目录")i'
+  System::Call '$0->18(w "选择文件夹")i'
+  System::Call '$0->3(p $HWNDPARENT)i.r1'
+  StrCmp $1 0 0 close
+  System::Call '$0->20(*p .r2)i.r1'
+  StrCmp $1 0 0 failed
+  ; IShellItem::GetDisplayName(SIGDN_FILESYSPATH)
+  System::Call '$2->5(i 0x80058000, *p .r3)i.r1'
+  System::Call '$2->2()'
+  StrCmp $1 0 0 failed
+  System::Call 'kernel32::lstrlenW(p r3)i.r4'
+  System::Call '*$3(&w${NSIS_MAX_STRLEN} .r1)'
+  System::Call 'ole32::CoTaskMemFree(p r3)'
+  IntCmp $4 250 failed 0 failed
+  ${GetFileName} "$1" $2
+  ${If} $2 != "DocTrans"
+    StrCpy $2 $1 1 -1
+    StrCmp $2 "\" +2
+      StrCpy $1 "$1\"
+    StrCpy $1 "$1DocTrans"
+  ${EndIf}
+  System::Call '$0->2()'
+  ${NSD_SetText} $LocationEdit "$1"
+  Return
+  close:
+    System::Call '$0->2()'
+    Return
+  failed:
+    System::Call '$0->2()'
+  unavailable:
+    MessageBox MB_ICONEXCLAMATION "无法选择此目录，请直接输入较短的完整安装路径。"
+FunctionEnd
+
+Function LeaveLocation
+  ${NSD_GetText} $LocationEdit $INSTDIR
+  Call ValidateLocation
+FunctionEnd
 
 Function .onInit
   SetShellVarContext current
@@ -58,17 +158,29 @@ FunctionEnd
 
 Function ValidateLocation
   StrCmp $INSTDIR "" invalid
-  GetFullPathName $INSTDIR "$INSTDIR"
+  ; Resolve paths before creation without requiring the final component to exist.
+  StrCpy $1 $INSTDIR 2 1
+  StrCmp $1 ":\" 0 invalid
+  StrCpy $1 $INSTDIR
+  System::Call 'kernel32::GetFullPathNameW(w r1, i ${NSIS_MAX_STRLEN}, w .r2, p 0)i.r3'
+  StrCmp $3 0 invalid
+  IntCmp $3 260 invalid 0 invalid
+  StrCpy $INSTDIR $2
+  StrCpy $1 $INSTDIR 1 -1
+  StrCmp $1 "\" 0 +2
+    StrCpy $INSTDIR $INSTDIR -1
   ${GetRoot} "$INSTDIR" $0
   StrCmp $0 "" invalid
-  StrCmp $0 "C:" invalid
+  StrCmp $0 "C:" systemdrive
   StrLen $1 $0
   StrCmp $1 2 0 invalid
   StrCmp $INSTDIR "$0\" invalid
   StrCmp $INSTDIR "$0" invalid
-  System::Call 'kernel32::GetDriveTypeW(w "$0\") i .r1'
-  StrCmp $1 3 +2
+  StrCpy $2 "$0\"
+  System::Call 'kernel32::GetDriveTypeW(w r2)i.r1'
+  StrCmp $1 3 driveok
   StrCmp $1 2 0 invalid
+  driveok:
   ReadRegStr $1 HKCU "${APPKEY}" "InstallLocation"
   ${If} $1 != ""
   ${AndIf} $1 != $INSTDIR
@@ -77,6 +189,7 @@ Function ValidateLocation
   ${EndIf}
   ; 首次安装只接受空目录或卸载后留下的专用数据目录。
   ${If} $1 == ""
+    IfFileExists "$INSTDIR\*.*" 0 empty
     FindFirst $2 $3 "$INSTDIR\*"
     loop:
       StrCmp $3 "" done
@@ -89,21 +202,30 @@ Function ValidateLocation
       Goto loop
     occupied:
       FindClose $2
-      MessageBox MB_ICONSTOP "请选择一个空的专用目录，例如 D:\DocTrans。" /SD IDOK
+      MessageBox MB_ICONSTOP "请选择一个空的专用目录，例如 D:\Tools\DocTrans。" /SD IDOK
       Abort
     done:
       FindClose $2
+    empty:
   ${EndIf}
   ClearErrors
   CreateDirectory "$INSTDIR"
-  IfErrors invalid
+  IfErrors denied
+  ClearErrors
   GetTempFileName $2 "$INSTDIR"
-  IfErrors invalid
+  IfErrors denied
   Delete "$2"
   SetErrorLevel 0
   Return
+  systemdrive:
+    MessageBox MB_ICONSTOP "请选择 C 盘以外的位置，例如 D:\Tools\DocTrans。" /SD IDOK
+    Goto reject
+  denied:
+    MessageBox MB_ICONSTOP "无法创建目录或写入文件，请检查权限和磁盘空间。$\r$\n$INSTDIR" /SD IDOK
+    Goto reject
   invalid:
-    MessageBox MB_ICONSTOP "请选择非 C 盘上可写的文件夹，例如 D:\DocTrans 或 E:\DocTrans。" /SD IDOK
+    MessageBox MB_ICONSTOP "请输入本地磁盘上的完整子目录路径，例如 D:\Tools\DocTrans。" /SD IDOK
+  reject:
     SetErrorLevel 2
     Abort
 FunctionEnd

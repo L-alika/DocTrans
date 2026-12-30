@@ -25,7 +25,11 @@ if ((Invoke-SetupTest $Setup "/S /D=$blocked") -eq 0 -or (Test-Path $blocked)) {
 }
 $drive = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -match '^[D-Z]$' -and $_.Free -gt 8GB } | Select-Object -First 1
 if (!$drive) { throw 'No secondary drive with sufficient space' }
-$target = Join-Path $drive.Root "$folder 测试"
+$parent = Join-Path $drive.Root "$folder 测试\Tools"
+New-Item -ItemType Directory -Path $parent -Force | Out-Null
+$neighbor = Join-Path $parent 'other-app.txt'
+Set-Content $neighbor 'preserve'
+$target = Join-Path $parent 'DocTrans'
 if ((Invoke-SetupTest $Setup "/S /D=$target") -ne 0) { throw 'Offline install failed' }
 if ((Get-ItemProperty $key).InstallLocation -ne $target) { throw 'Wrong location' }
 foreach ($file in 'DocTrans.exe','Uninstall.exe','runtime/python/python.exe','runtime/libreoffice/program/soffice.exe','resources/doctrans-admin.jar') {
@@ -42,3 +46,4 @@ if ((Invoke-SetupTest "$target/Uninstall.exe" "/S _?=$target") -ne 0) { throw 'U
 if ((Test-Path $key) -or (Test-Path "$target/DocTrans.exe") -or (Test-Path "$target/runtime/python/python.exe")) { throw 'Uninstall incomplete' }
 if (!(Test-Path "$target/data/output/keep.txt") -or !(Test-Path "$target/keep.txt")) { throw 'User files removed' }
 if (Compare-Object $before (Read-EnvironmentSnapshot)) { throw 'Uninstaller changed environment' }
+if ((Get-Content $neighbor) -ne 'preserve') { throw 'Sibling file changed' }

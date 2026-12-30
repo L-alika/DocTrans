@@ -9,7 +9,7 @@ const nsis = fs.readFileSync(path.join(__dirname,'../electron-app/installer.nsh'
 test('installer never runs system installers, edits environment or kills processes', () => {
     assert.match(nsis,/RequestExecutionLevel user/);
     assert.doesNotMatch(nsis,/\b(?:ExecWait|ExecShell|nsExec|taskkill|setx|HKLM|Environment|msiexec|VC_redist)\b/i);
-    assert.match(nsis,/StrCmp \$0 "C:" invalid/);
+    assert.match(nsis,/StrCmp \$0 "C:" systemdrive/);
     assert.match(nsis,/Section "安装"\s+Call ValidateLocation/);
     assert.match(nsis,/WriteUninstaller "\$INSTDIR\\Uninstall.exe"/);
     assert.doesNotMatch(nsis,/RMDir\s+\/r/i);
@@ -51,4 +51,15 @@ test('release remains LZMA and all packaging modes have distinct commands', asyn
         assert.equal(scripts['pack:' + mode], 'node scripts/build-setup.js ' + mode);
     }
     await assert.rejects(require('../electron-app/scripts/build-setup').build('typo'), /Expected/);
+});
+
+test('new nested install path and resizable native folder picker', () => {
+    assert.match(nsis, /ManifestDPIAware true/);
+    assert.match(nsis, /Page custom ShowLocation LeaveLocation/);
+    assert.match(nsis, /FOS_PICKFOLDERS/);
+    assert.match(nsis, /\$2 != "DocTrans"/);
+    assert.match(nsis, /GetFullPathNameW[\s\S]*CreateDirectory "\$INSTDIR"/);
+    assert.doesNotMatch(nsis, /GetFullPathName \$INSTDIR/);
+    assert.match(nsis, /StrCmp \$INSTDIR "\$0" invalid/);
+    assert.match(nsis, /GetTempFileName \$2 "\$INSTDIR"/);
 });
