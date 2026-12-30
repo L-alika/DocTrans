@@ -356,6 +356,28 @@ function renderQc() {
         }
     </style>
     <link rel="stylesheet" href="./home.css">
+    <link rel="stylesheet" href="./studio.css">
+    <script>
+        // Studio 深色模式：本地偏好，默认浅色
+        (function(){try{var t=localStorage.getItem('doctrans-theme');if(t==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}})();
+        function toggleStudioTheme(){
+            var dark=document.documentElement.getAttribute('data-theme')==='dark';
+            if(dark){document.documentElement.removeAttribute('data-theme');}
+            else{document.documentElement.setAttribute('data-theme','dark');}
+            try{localStorage.setItem('doctrans-theme',dark?'light':'dark');}catch(e){}
+            var b=document.getElementById('themeToggleBtn');
+            if(b)b.textContent=dark?'深色':'浅色';
+        }
+        document.addEventListener('DOMContentLoaded',function(){
+            var b=document.getElementById('themeToggleBtn');
+            if(b&&document.documentElement.getAttribute('data-theme')==='dark')b.textContent='浅色';
+            // Ctrl+V 粘贴文件加入转换队列（原型交互，复用现有 handleFiles）
+            document.addEventListener('paste',function(e){
+                var files=e.clipboardData&&e.clipboardData.files;
+                if(files&&files.length&&typeof handleFiles==='function'){handleFiles(files);}
+            });
+        });
+    </script>
 </head>
 <body class="bg-background text-slate-800 min-h-screen">
     <!-- Header -->
@@ -370,6 +392,7 @@ function renderQc() {
         </div>
         <div class="ml-auto flex items-center gap-4">
             <span id="userInfo" class="text-sm text-slate-600"></span>
+            <button id="themeToggleBtn" type="button" onclick="toggleStudioTheme()" title="切换深色/浅色">深色</button>
             <button id="logoutBtn" class="text-sm text-slate-500 hover:text-red-500 transition-colors flex items-center gap-1">
                 <span class="material-symbols-outlined text-sm">logout</span>
                 退出
