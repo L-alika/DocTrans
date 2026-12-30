@@ -27,7 +27,7 @@ function manifest(folder) {
     }).join('\r\n');
 }
 
-if (require.main === module) {
+async function build() {
     const version = require('../package.json').version;
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
     for (const file of ['DocTrans.exe', 'resources/doctrans-admin.jar', 'resources/app.asar',
@@ -39,8 +39,20 @@ if (require.main === module) {
     }
     fs.writeFileSync(path.join(dist, 'remove-files.nsh'), '\uFEFF' + manifest(payload));
     const installed = path.join(process.env['ProgramFiles(x86)'] || '', 'NSIS', 'makensis.exe');
-    const compiler = fs.existsSync(installed) ? installed : 'makensis.exe';
+    let compiler = installed;
+    const env = {...process.env};
+    if (!fs.existsSync(installed)) {
+        // Same pinned compiler and SHA-512 as electron-builder 24.13.3.
+        const {getBinFromUrl} = require('app-builder-lib/out/binDownload');
+        env.NSISDIR = await getBinFromUrl('nsis', '3.0.4.1',
+            'VKMiizYdmNdJOWpRGz4trl4lD++BvYP2irAXpMilheUP0pc93iKlWAoP843Vlraj8YG19CVn0j+dCo/hURz9+Q==');
+        compiler = path.join(env.NSISDIR, 'Bin', 'makensis.exe');
+    }
     execFileSync(compiler, ['/INPUTCHARSET', 'UTF8', '/DVERSION=' + version, 'installer.nsh'],
-        {cwd: root, stdio:'inherit'});
+        {cwd: root, stdio:'inherit', env});
 }
+if (require.main === module) build().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+});
 module.exports = {manifest};
