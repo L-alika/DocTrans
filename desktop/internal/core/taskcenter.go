@@ -351,6 +351,12 @@ func (c *TaskCenter) notify(t *BatchTask) {
 // task never renames or duplicates earlier products.
 func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 	outputParent string, exactOutput bool, source string) (BatchTask, error) {
+	// Stage 10 licensing gate: covers manual batches and folder
+	// watching alike. Existing tasks/data remain readable and
+	// resumable records are not deleted; only new work is gated.
+	if err := RequireFeature(c.dir, featureForOp(spec.Op)); err != nil {
+		return BatchTask{}, err
+	}
 	if err := spec.valid(); err != nil {
 		return BatchTask{}, err
 	}

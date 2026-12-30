@@ -79,6 +79,18 @@ func (a *App) CreateBatchTask(id int, spec core.BatchSpec) (core.BatchTask, erro
 	if a.center == nil {
 		return core.BatchTask{}, a.centerErr
 	}
+	// Stage 10 licensing: after the trial, new conversions need a
+	// license covering the feature. Existing data is never gated.
+	feature := map[string]string{
+		"convert": "convert", "process": "convert", "ocr": "ocr",
+		"table": "ocr", "ofd": "ofd", "office": "office",
+	}[spec.Op]
+	if feature == "" {
+		feature = "convert"
+	}
+	if err := core.RequireFeature(a.dir, feature); err != nil {
+		return core.BatchTask{}, err
+	}
 	items, err := a.queue.Inputs(id)
 	if err != nil {
 		return core.BatchTask{}, err
@@ -335,6 +347,9 @@ func (a *App) CreateArchiveFolders(rule core.ArchiveRule, count int) (core.Resul
 	return core.CreateArchiveFolders(rule, count, dir)
 }
 func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Result, error) {
+	if err := core.RequireFeature(a.dir, "convert"); err != nil {
+		return core.Result{}, err
+	}
 	if !a.busy.CompareAndSwap(false, true) {
 		return core.Result{}, errors.New("请等待当前操作完成")
 	}
@@ -346,6 +361,9 @@ func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Resul
 	return a.queue.Export(id, version, edits, dir)
 }
 func (a *App) BeginImages(id int, version, format string, dpi, count int) (bool, error) {
+	if err := core.RequireFeature(a.dir, "convert"); err != nil {
+		return false, err
+	}
 	if !a.busy.CompareAndSwap(false, true) {
 		return false, errors.New("请等待当前操作完成")
 	}
@@ -381,12 +399,77 @@ func (a *App) EndImages(commit bool) (string, error) {
 	defer a.busy.Store(false)
 	return b.Finish(commit)
 }
+
+// ---- stage 10: licensing, update check, legacy migration ----
+
+func (a *App) LicenseStatus() core.LicenseStatus {
+	return core.CurrentLicenseStatus(a.dir)
+}
+func (a *App) ActivateLicense(code string) (core.LicenseStatus, error) {
+	return core.ActivateLicense(a.dir, code)
+}
+func (a *App) ImportLicenseFile() (core.LicenseStatus, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "选择授权文件（license.dat 或含授权码的文本文件）",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "授权文件 (*.dat;*.txt)", Pattern: "*.dat;*.txt"},
+		},
+	})
+	if err != nil || path == "" {
+		return core.CurrentLicenseStatus(a.dir), err
+	}
+	return core.ImportLicenseFile(a.dir, path)
+}
+func (a *App) DeactivateLicense() (core.LicenseStatus, error) {
+	return core.DeactivateLicense(a.dir)
+}
+func (a *App) AppVersion() string { return core.AppVersion }
+func (a *App) UpdateConfig() core.UpdateConfig {
+	return core.LoadUpdateConfig(a.dir)
+}
+func (a *App) SaveUpdateConfig(cfg core.UpdateConfig) error {
+	return core.SaveUpdateConfig(a.dir, cfg)
+}
+func (a *App) CheckUpdate() (core.UpdateInfo, error) {
+	cfg := core.LoadUpdateConfig(a.dir)
+	return core.CheckUpdate(a.ctx, cfg.ManifestURL, core.AppVersion)
+}
+func (a *App) DownloadUpdate() (string, error) {
+	cfg := core.LoadUpdateConfig(a.dir)
+	info, err := core.CheckUpdate(a.ctx, cfg.ManifestURL, core.AppVersion)
+	if err != nil {
+		return "", err
+	}
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "选择更新安装包保存位置（下载后请手动运行安装）", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return core.DownloadUpdate(a.ctx, info, dir)
+}
+func (a *App) LegacyCandidates() []core.LegacyCandidate {
+	return core.LegacyCandidates()
+}
+func (a *App) MigrateLegacy(sourceRoot string, dryRun bool) (core.MigrationReport, error) {
+	if sourceRoot == "" {
+		dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+			Title: "选择旧版数据目录（旧安装目录的 data，或用户目录下的 .pdfutil）"})
+		if err != nil || dir == "" {
+			return core.MigrationReport{}, err
+		}
+		sourceRoot = dir
+	}
+	return core.MigrateLegacyData(sourceRoot, a.dir, dryRun)
+}
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
-	dir := filepath.Join(filepath.Dir(exe), "DocTrans-Go-Data")
+	dir := os.Getenv("DOCTRANS_DATA_DIR")
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(exe), "DocTrans-Go-Data")
+	}
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		log.Fatal(err)
 	}
