@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings} from './bridge'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings,type ImageOptions} from './bridge'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -11,13 +11,16 @@ const tools=[
  {id:'raster',icon:FileImage,title:'PDF 转图片',desc:'逐页导出 PNG、JPG'},
  {id:'merge',icon:Combine,title:'合并 PDF',desc:'按列表顺序合并多份 PDF'},
  {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
- {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'}
+ {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'},
+ {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
+const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const reason=computed(()=>{
  const t=task.value
  if(!t||t.Status!=='done'||!t.Count)return '请先完成文件扫描'
  if(active.value.id==='images')return t.ByKind['图片']===t.Count?'':'请单独添加 JPG 或 PNG'
+ if(active.value.id==='process')return t.ByKind['图片']===t.Count?'':'请单独添加图片（JPG、PNG、BMP、TIFF）'
  if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
  return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
 })
@@ -26,10 +29,13 @@ async function convert(){
  if(['pages','raster'].includes(active.value.id)){editor.value=selected.value;return}
  busy.value=true;progress.value='请选择保存位置';note.value='';result.value=''
  try{
-  const r=await api.Convert(selected.value,active.value.id)
-  result.value=r.Dir?[r.Message,r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
+  const r=active.value.id==='process'
+   ? await api.ProcessImages(selected.value,{...imageOpts.value})
+   : await api.Convert(selected.value,active.value.id)
+  result.value=r.Dir?[r.Message,active.value.id==='process'?'':r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
 }
+async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
 async function move(index:number,delta:number){
  const id=selected.value
  try{await api.Move(id,index,delta);if(id===selected.value)select(id,Math.floor((index+delta)/100)*100)}catch(e){fail(e)}
@@ -108,6 +114,25 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <p class="hint">可拖入文件或文件夹 · 每批单独处理，原文件不变</p>
 <p role="status" class="path">{{busy?progress:note}}</p>
 <p v-if="result" class="path result">{{result}}</p>
+<div v-if="active.id==='process'" class="image-opts">
+<label>输出格式
+<select v-model="imageOpts.Format" :disabled="busy">
+<option value="keep">保持原格式</option><option value="jpeg">JPG</option>
+<option value="png">PNG</option><option value="tiff">TIFF</option>
+</select></label>
+<label>JPG 质量<input type="number" min="1" max="100" v-model.number="imageOpts.Quality" :disabled="busy"></label>
+<label>缩放 %<input type="number" min="10" max="100" step="5" v-model.number="imageOpts.Scale" :disabled="busy"></label>
+<label>最大宽度<input type="number" min="0" max="16384" placeholder="不限" v-model.number="imageOpts.MaxWidth" :disabled="busy"></label>
+<label>最大高度<input type="number" min="0" max="16384" placeholder="不限" v-model.number="imageOpts.MaxHeight" :disabled="busy"></label>
+<label>DPI
+<select v-model.number="imageOpts.DPI" :disabled="busy">
+<option :value="0">不修改</option><option :value="150">150</option>
+<option :value="200">200</option><option :value="300">300</option><option :value="600">600</option>
+</select></label>
+<label class="check"><input type="checkbox" v-model="imageOpts.Trim" :disabled="busy">去白边</label>
+<label class="check"><input type="checkbox" v-model="imageOpts.Enhance" :disabled="busy">扫描增强</label>
+<label class="check"><input type="checkbox" v-model="imageOpts.Gray" :disabled="busy">转灰度</label>
+</div>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
 <div class="summary">
@@ -133,6 +158,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <template v-if="task.Status==='done'">
 <span v-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
+<button v-if="busy&&active.id==='process'" @click="cancelProcess">取消处理</button>
 </template>
 </div>
 </template>
@@ -148,11 +174,15 @@ section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
 .covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
 .covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
 .art{color:var(--red)}
-.covers.compact{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
+.covers.compact{grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
 .compact .art{margin:0}
 .compact .check{display:none}
 .shift{min-height:28px;padding:0 4px}
 button:disabled{opacity:.45;cursor:default}
+.image-opts{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:16px;font-size:13px}
+.image-opts label{display:flex;flex-direction:column;gap:4px;color:var(--muted)}
+.image-opts label.check{flex-direction:row;align-items:center;color:var(--ink);padding-bottom:8px}
+.image-opts input[type=number],.image-opts select{min-height:36px;padding:0 8px;border:1px solid var(--border,#ccc);border-radius:8px;background:transparent;color:var(--ink);width:96px}
 .result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}
 @media(max-width:1040px){.covers{gap:9px}.covers b{font-size:16px}.covers span{display:none}.compact .art{display:none}.covers .check{right:4px;top:4px}}
 .compact b{font-size:14px;white-space:nowrap}

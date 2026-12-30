@@ -6,6 +6,9 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 	"io"
 	"io/fs"
 	"os"
@@ -43,7 +46,7 @@ func inspect(path, ext string) (string, error) {
 	}
 	defer f.Close()
 	switch ext {
-	case ".jpg", ".jpeg", ".png":
+	case ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff":
 		c, _, err := image.DecodeConfig(io.LimitReader(f, 2<<20))
 		if err != nil {
 			return "图像头待检查", nil
