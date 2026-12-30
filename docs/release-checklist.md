@@ -1,6 +1,6 @@
 # 发布清单（维护者）
 
-档通 DocTrans 的 Windows x64 安装包为 `DocTrans-Setup-<version>.exe`。构建方法见 README 第 5.3 节。
+档通 DocTrans 的 Windows x64 安装包为 `DocTrans-Setup-<version>.exe`。构建方法见 [Windows 打包手册](windows-packaging.md)。
 
 以 v1.2.0 为例：已升版、未打 tag。打 tag 前逐项确认，完成后推送同名 tag
 （如 `v1.2.0`）或在 GitHub Actions 手动运行 Release 工作流，CI 在 Windows
