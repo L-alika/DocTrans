@@ -11,6 +11,8 @@ export type ImageOptions = {
   MaxWidth:number; MaxHeight:number; DPI:number
   Gray:boolean; Trim:boolean; Enhance:boolean
 }
+export type OcrOptions = {DPI:number; Deskew:boolean}
+export type OcrStatus = {Ready:boolean; ModelVersion:string; Message:string}
 export type ConvertResult = {Dir:string;Message:string;Pages:number;Bytes:number;Done:number;Failed:number}
 interface Bridge {
   BeginImages(id:number,version:string,format:string,dpi:number,count:number):Promise<boolean>
@@ -20,6 +22,8 @@ interface Bridge {
   Convert(id:number,op:string):Promise<ConvertResult>
   ProcessImages(id:number,options:ImageOptions):Promise<ConvertResult>
   CancelProcess():Promise<void>
+  OcrStatus():Promise<OcrStatus>
+  RunOcr(id:number,options:OcrOptions):Promise<ConvertResult>
   Move(id:number,index:number,delta:number):Promise<void>
   Pick(folder:boolean):Promise<number>
   Tasks():Promise<Task[]>
