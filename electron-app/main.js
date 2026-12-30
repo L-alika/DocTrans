@@ -614,6 +614,11 @@ async function startJavaBackend() {
         env.PYTHONNOUSERSITE = '1';
         env.PYTHONDONTWRITEBYTECODE = '1';
     }
+    // Only the public verification key shipped inside app.asar is used here.
+    const keyFile = path.join(__dirname, 'license-public.txt');
+    if (!isDev && fs.existsSync(keyFile)) {
+        env.PDFUTIL_LICENSE_PUBLIC_KEY = fs.readFileSync(keyFile, 'utf8').trim();
+    }
     const javaExe = findJavaExe();
     log(`Java路径: ${javaExe}`);
     javaProcess = spawn(javaExe, javaArgs, {

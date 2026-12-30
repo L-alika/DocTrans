@@ -46,3 +46,18 @@ test('preview uses new ASAR with its own settings and leaves original runtime an
     assert.equal(fs.existsSync(path.join(dir,'data')),false);
     assert.equal(fs.readFileSync(path.join(source,'data/secret'),'utf8'),'original');
 });
+
+test('only a canonical SPKI P-256 public key can be embedded', t => {
+    const {readPublicKey} = require('../electron-app/scripts/refresh-startup.cjs');
+    const {generateKeyPairSync} = require('node:crypto');
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'public-key-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const file = path.join(dir,'license-public.txt');
+    assert.equal(readPublicKey(file), null);
+    const pair = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const key = pair.publicKey.export({format:'der',type:'spki'}).toString('base64');
+    fs.writeFileSync(file, key+'\n');
+    assert.equal(readPublicKey(file),key);
+    fs.writeFileSync(file,pair.privateKey.export({format:'der',type:'pkcs8'}).toString('base64'));
+    assert.throws(()=>readPublicKey(file),/P-256/);
+});

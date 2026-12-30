@@ -140,3 +140,7 @@ if ($LASTEXITCODE -eq 0) { npm run pack:fast }
 ```powershell
 Get-ChildItem .\dist\DocTrans-* -File | Get-FileHash -Algorithm SHA256
 ```
+
+## 7. 授权公钥
+
+在发码电脑上保留原密钥对。三种 pack 命令和启动修复脚本会读取项目内 tools/license-generator/license-public.txt，将校验通过的公钥写入 app.asar。不要复制或上传 license-private.txt。打包环境没有公钥时会提示警告，发布前请确认已提供发码公钥。已生成的旧包不会随项目更新。若旧目录仍缺公钥支持，请退出程序，在 electron-app 下运行 `node scripts/refresh-startup.cjs`，确认已更新 win-unpacked 后再打包。测试副本独立保存授权状态。

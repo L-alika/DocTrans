@@ -48,10 +48,34 @@ function preview(source, archive) {
     return dir;
 }
 
-async function refresh() {
+function readPublicKey(file) {
+    if (!fs.existsSync(file)) return null;
+    const value = fs.readFileSync(file, 'utf8').replace(/\s/g, '');
+    const crypto = require('node:crypto');
+    try {
+        const key = crypto.createPublicKey({key:Buffer.from(value, 'base64'), type:'spki', format:'der'});
+        if (key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails.namedCurve === 'prime256v1'
+            && key.export({type:'spki',format:'der'}).toString('base64') === value) return value;
+    } catch {}
+    throw new Error('license-public.txt 不是有效的 P-256 公钥，已停止打包。请检查原始公钥文件，切勿填入私钥。');
+}
+
+async function refresh(packOnly = false) {
+    const publicKey = readPublicKey(path.resolve(root, '../tools/license-generator/license-public.txt'));
+    if (!publicKey) {
+        console.warn('未找到本地发码公钥，若客户端未另行配置公钥，授权码将无法验证。');
+        if (packOnly) return;
+    }
     const asar = require('@electron/asar');
     const version = JSON.parse(asar.extractFile(target, 'package.json')).version;
-    if (version !== '1.3.0') throw new Error('仅适用于 DocTrans 1.3.0');
+    if (version !== require('../package.json').version) throw new Error('程序目录与当前项目版本不匹配');
+    if (packOnly) {
+        if (!asar.extractFile(target,'main.js').toString().includes('env.PDFUTIL_LICENSE_PUBLIC_KEY')) {
+            throw new Error('现有程序目录不支持内嵌公钥，请先运行 node scripts/refresh-startup.cjs');
+        }
+        if (asar.listPackage(target).some(name => path.basename(name) === 'license-public.txt') &&
+            asar.extractFile(target, 'license-public.txt').toString() === publicKey) return;
+    }
     const dir = fs.mkdtempSync(path.join(dist, 'startup-'));
     const unpacked = path.join(dir, 'app');
     const archive = path.join(dir, 'app.asar');
@@ -60,20 +84,30 @@ async function refresh() {
         fs.mkdirSync(path.join(unpacked, 'src'), {recursive:true});
         const git = args => execFileSync('git',args,{cwd:root});
         const ref = process.argv.includes('--fetched') ? git(['rev-parse','FETCH_HEAD']).toString().trim() : null;
-        for (const file of files) {
+        const updates = packOnly ? [] : [...files];
+        for (const file of updates) {
             const data = ref ? git(['show',ref + ':electron-app/' + file]) : fs.readFileSync(path.join(root,file));
             fs.writeFileSync(path.join(unpacked,file), data);
+        }
+        if (publicKey) {
+            const dest = path.join(unpacked,'license-public.txt');
+            if (fs.existsSync(dest) && readPublicKey(dest) !== publicKey) {
+                throw new Error('原包与本地公钥不同，已停止替换。请核对原密钥。');
+            }
+            fs.writeFileSync(dest, publicKey);
+            updates.push('license-public.txt');
         }
         // @electron/asar 3.4.1 returns the stream immediately after calling end().
         const stream = await asar.createPackage(unpacked, archive);
         if (stream) await finished(stream);
-        for (const file of files) {
+        for (const file of updates) {
             if (!asar.extractFile(archive,file).equals(fs.readFileSync(path.join(unpacked,file)))) {
                 throw new Error('打包校验失败 ' + file);
             }
         }
         asar.uncacheAll();
-        if (!process.argv.includes('--preview')) {
+        if (publicKey) console.log('已嵌入并校验授权公钥');
+        if (packOnly || !process.argv.includes('--preview')) {
             const backup = path.join(dist, 'app-before-startup-' + Date.now() + '.asar');
             fs.copyFileSync(target, backup, fs.constants.COPYFILE_EXCL);
             try {
@@ -81,7 +115,7 @@ async function refresh() {
                 console.log('已更新 win-unpacked，原文件备份在 ' + backup);
                 return payload;
             } catch (error) {
-                if (!locked(error)) throw error;
+                if (packOnly || !locked(error)) throw error;
                 console.warn('无法替换 app.asar，原包保持不变。改用独立测试目录。');
             }
         }
@@ -100,4 +134,4 @@ if (require.main === module) refresh().then(dir => {
     child.once('error', error => { console.error(error.message); process.exitCode = 1; });
     child.unref();
 }).catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = {replaceArchive, preview};
+module.exports = {replaceArchive, preview, readPublicKey, embedKey: () => refresh(true)};

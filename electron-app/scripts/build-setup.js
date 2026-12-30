@@ -12,7 +12,7 @@ function manifest(folder, stats = {files:0}) {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const full = path.join(dir, entry.name);
             const relative = path.relative(folder, full).split(path.sep).join('\\');
-            if (entry.isSymbolicLink() || /["\r\n]/.test(relative) ||
+            if (/^license-private.*\.txt$/i.test(entry.name) || entry.isSymbolicLink() || /["\r\n]/.test(relative) ||
                 /^(data(\\|$)|Uninstall\.exe$)/i.test(relative)) {
                 throw new Error('Unexpected packaged path: ' + relative);
             }
@@ -40,6 +40,7 @@ async function build(mode = 'release') {
         'runtime/libreoffice/program/soffice.exe']) {
         if (fs.statSync(path.join(payload, file)).size < 1024) throw new Error('Invalid payload: ' + file);
     }
+    await require('./refresh-startup.cjs').embedKey();
     const stats = {files:0};
     const removal = manifest(payload, stats);
     if (mode === 'portable') {
