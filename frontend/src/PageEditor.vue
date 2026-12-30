@@ -7,9 +7,11 @@ import Thumbnail from './Thumbnail.vue'
 import {desktop} from './bridge'
 
 GlobalWorkerOptions.workerSrc=worker
-const props=defineProps<{id:number}>()
+const props=defineProps<{id:number;images:boolean}>()
 const emit=defineEmits<{close:[]}>()
 type Item={Page:number;Turn:number}
+const format=ref<'pdf'|'png'|'jpeg'>(props.images?'png':'pdf')
+const dpi=ref(150),cancelling=ref(false),exporting=ref(false),done=ref(0),total=ref(0)
 const dialog=ref<HTMLDialogElement>()
 const doc=shallowRef<PDFDocumentProxy>()
 const pages=ref<Item[]>([]), selected=ref<number[]>([]), offset=ref(0)
@@ -78,12 +80,57 @@ function choose(){
  }
  selected.value=[...ids];message.value=''
 }
+async function exportImages(items:Item[]){
+ const pdf=doc.value!
+ const api=desktop!
+ const kind=format.value
+ const resolution=dpi.value
+ const started=await api.BeginImages(props.id,version,kind,resolution,items.length)
+ if(!started){message.value='已取消保存';return}
+ exporting.value=true;done.value=0;total.value=items.length;cancelling.value=false
+ let commit=false
+ try{
+  for(const {Page,Turn} of items){
+   if(cancelling.value)break
+   message.value='正在生成第 '+(done.value+1)+' / '+items.length+' 张 · 原第 '+Page+' 页'
+   const page=await pdf.getPage(Page)
+   const canvas=document.createElement('canvas')
+   try{
+    const viewport=page.getViewport({scale:resolution/72,rotation:(page.rotate+Turn)%360})
+    const width=Math.round(viewport.width),height=Math.round(viewport.height)
+    if(!(width>0&&height>0)||width>16384||height>16384||width*height>24000000)
+     throw new Error('原第 '+Page+' 页尺寸超限，请降低 DPI 或单独处理')
+    canvas.width=width;canvas.height=height
+    const ctx=canvas.getContext('2d',{alpha:false})
+    if(!ctx)throw new Error('无法创建画布，请降低 DPI')
+    await page.render({canvasContext:ctx,viewport,background:'#ffffff'}).promise
+    if(cancelling.value)break
+    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('图片编码失败')),'image/'+kind,0.92))
+    const encoded=await new Promise<string>((resolve,reject)=>{
+     const reader=new FileReader()
+     reader.onload=()=>resolve(String(reader.result).split(',')[1])
+     reader.onerror=()=>reject(new Error('图片读取失败'))
+     reader.readAsDataURL(blob)
+    })
+    if(cancelling.value)break
+    await api.SaveImage(done.value+1,encoded)
+    done.value++
+   }finally{canvas.width=canvas.height=0;page.cleanup()}
+  }
+  commit=!cancelling.value&&done.value===items.length
+ }finally{
+  exporting.value=false
+  const dir=await api.EndImages(commit)
+  message.value=commit?'已保存 '+done.value+' 张图片 · '+dir:'已取消，已清理本次输出'
+ }
+}
 async function output(only:boolean){
  const ids=new Set(selected.value)
  const edits=pages.value.filter(p=>!only||ids.has(p.Page)).map(p=>({...p}))
  if(!edits.length||busy.value)return
  busy.value=true;message.value='请选择保存位置，导出期间请勿关闭窗口'
  try{
+  if(format.value!=='pdf'){await exportImages(edits);return}
   const r=await desktop!.ExportPages(props.id,version,edits)
   message.value=r.Dir?'已保存 '+r.Pages+' 页 · '+r.Dir+'\\pages.pdf':'已取消保存'
  }catch(e){message.value=String(e)}finally{busy.value=false}
@@ -91,7 +138,13 @@ async function output(only:boolean){
 </script>
 <template>
 <dialog ref="dialog" aria-label="页面管理" @cancel.prevent="!busy&&emit('close')">
- <div class="bar"><b>页面管理</b><span>共 {{pages.length}} 页 · 已选 {{selected.length}} 页</span>
+ <div class="bar"><b>{{images?'PDF 转图片':'页面管理'}}</b>
+ <select aria-label="输出格式" v-model="format" :disabled="busy">
+ <option value="pdf">PDF</option><option value="png">PNG 无损</option><option value="jpeg">JPG 轻量</option>
+ </select>
+ <select aria-label="分辨率" v-if="format!=='pdf'" v-model.number="dpi" :disabled="busy">
+ <option :value="96">96 DPI · 预览</option><option :value="150">150 DPI · 标准</option><option :value="300">300 DPI · 高清</option>
+ </select><span>共 {{pages.length}} 页 · 已选 {{selected.length}} 页</span>
  <button class="end" :disabled="busy" aria-label="关闭页面管理" @click="emit('close')"><X/></button></div>
  <fieldset :disabled="busy||!pages.length">
  <div class="bar">
@@ -118,10 +171,14 @@ async function output(only:boolean){
  <span>{{offset/limit+1}} / {{Math.ceil(pages.length/limit)}}</span>
  <button :disabled="offset+limit>=pages.length" @click="offset+=limit">下一组</button>
  </template>
- <button class="end" :disabled="!selected.length" @click="output(true)">提取选中页</button>
- <button class="primary" @click="output(false)">另存全部 {{pages.length}} 页</button>
+ <button class="end" :disabled="!selected.length" @click="output(true)">{{format==='pdf'?'提取选中页':'导出选中页'}}</button>
+ <button class="primary" @click="output(false)">{{format==='pdf'?'另存全部':'导出全部'}} {{pages.length}} 页</button>
  </div>
  </fieldset>
+ <div v-if="exporting" class="bar">
+ <progress :value="done" :max="total" aria-label="导出进度"/>
+ <button :disabled="cancelling" @click="cancelling=true">{{cancelling?'正在取消…':'取消导出'}}</button>
+ </div>
  <p role="status">{{message||'拖动排序，勾选后可批量操作。按当前顺序导出，关闭后放弃未保存的调整。'}}</p>
 </dialog>
 </template>
@@ -130,7 +187,9 @@ dialog{width:min(1050px,95vw);max-height:94vh;border:1px solid var(--edge);backg
 dialog::backdrop{background:#15161a75}
 fieldset{border:0;padding:0;margin:0;min-width:0}
 .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-button,input{min-height:34px;padding:0 10px;border-radius:8px;gap:5px;font-size:13px}
+progress{flex:1;accent-color:var(--red)}
+select{background:var(--paper);color:inherit;border:1px solid var(--edge)}
+button,input,select{min-height:34px;padding:0 10px;border-radius:8px;gap:5px;font-size:13px}
 input{width:135px;border:1px solid var(--edge);background:var(--paper);color:inherit;accent-color:var(--red)}
 button:disabled{opacity:.4;cursor:default}
 .end{margin-left:auto}

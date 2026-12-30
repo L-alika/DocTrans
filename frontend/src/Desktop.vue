@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown} from 'lucide-vue-next'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown} from 'lucide-vue-next'
 import {desktop,type Task,type Row,type Settings} from './bridge'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
@@ -8,6 +8,7 @@ const editor=ref(0)
 const tools=[
  {id:'pages',icon:Layers,title:'页面管理',desc:'排序、旋转、提取和删除'},
  {id:'images',icon:Images,title:'图片转 PDF',desc:'JPG、PNG 合成一份文档'},
+ {id:'raster',icon:FileImage,title:'PDF 转图片',desc:'逐页导出 PNG、JPG'},
  {id:'merge',icon:Combine,title:'合并 PDF',desc:'按列表顺序合并多份 PDF'},
  {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
  {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'}
@@ -22,7 +23,7 @@ const reason=computed(()=>{
 })
 async function convert(){
  if(busy.value||reason.value)return
- if(active.value.id==='pages'){editor.value=selected.value;return}
+ if(['pages','raster'].includes(active.value.id)){editor.value=selected.value;return}
  busy.value=true;progress.value='请选择保存位置';note.value='';result.value=''
  try{
   const r=await api.Convert(selected.value,active.value.id)
@@ -131,30 +132,30 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <button v-else :disabled="busy" @click="control('remove')">移除记录</button>
 <template v-if="task.Status==='done'">
 <span v-if="reason" class="hint">{{reason}}</span>
-<button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':'开始'+active.title}}</button>
+<button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
 </template>
 </div>
 </template>
 </div>
 </section></main>
-<PageEditor v-if="editor" :id="editor" @close="editor=0"/>
+<PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="editor=0"/>
 <footer>Go 桌面测试版 · 本地处理 · 输出至新文件夹</footer>
 </template>
 <style scoped>
 .native{grid-template-columns:minmax(0,1fr)}
 section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
 .paper{border-radius:0 16px 16px;padding:28px}
-.covers{max-width:none;grid-template-columns:repeat(5,minmax(0,1fr))}
+.covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
 .covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
 .art{color:var(--red)}
-.compact button{flex-direction:row;padding:8px}
+.covers.compact{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
 .compact .art{margin:0}
 .compact .check{display:none}
 .shift{min-height:28px;padding:0 4px}
 button:disabled{opacity:.45;cursor:default}
 .result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}
 @media(max-width:1040px){.covers{gap:9px}.covers b{font-size:16px}.covers span{display:none}.compact .art{display:none}.covers .check{right:4px;top:4px}}
-.compact b{font-size:15px}
+.compact b{font-size:14px;white-space:nowrap}
 nav,.summary{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:13px}
 nav{overflow:auto;padding-bottom:6px}
 nav button{display:block;flex:none;max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:36px}

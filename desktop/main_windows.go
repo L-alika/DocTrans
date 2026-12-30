@@ -4,6 +4,7 @@ import (
 	"context"
 	"doctrans/desktop/internal/core"
 	"embed"
+	"encoding/base64"
 	"errors"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -22,11 +23,12 @@ import (
 var bundle embed.FS
 
 type App struct {
-	busy  atomic.Bool
-	ctx   context.Context
-	queue *core.Queue
-	scan  *core.Scanner
-	dir   string
+	images atomic.Pointer[core.Images]
+	busy   atomic.Bool
+	ctx    context.Context
+	queue  *core.Queue
+	scan   *core.Scanner
+	dir    string
 }
 
 func (a *App) start(paths []string) (int, error) {
@@ -81,6 +83,42 @@ func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Resul
 		return core.Result{}, err
 	}
 	return a.queue.Export(id, version, edits, dir)
+}
+func (a *App) BeginImages(id int, version, format string, dpi, count int) (bool, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return false, errors.New("请等待当前操作完成")
+	}
+	dir, e := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择图片保存位置，将自动创建新文件夹", CanCreateDirectories: true})
+	if dir == "" || e != nil {
+		a.busy.Store(false)
+		return false, e
+	}
+	batch, e := a.queue.StartImages(id, version, format, dpi, count, dir)
+	if e != nil {
+		a.busy.Store(false)
+		return false, e
+	}
+	a.images.Store(batch)
+	return true, nil
+}
+func (a *App) SaveImage(seq int, encoded string) error {
+	b := a.images.Load()
+	if b == nil {
+		return errors.New("未开始导出")
+	}
+	data, e := base64.StdEncoding.DecodeString(encoded)
+	if e != nil {
+		return e
+	}
+	return b.Write(seq, data)
+}
+func (a *App) EndImages(commit bool) (string, error) {
+	b := a.images.Swap(nil)
+	if b == nil {
+		return "", errors.New("未开始导出")
+	}
+	defer a.busy.Store(false)
+	return b.Finish(commit)
 }
 func main() {
 	exe, err := os.Executable()

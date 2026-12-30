@@ -7,6 +7,9 @@ export type Task = {
 }
 export type Row = {Path:string;Kind:string;Size:number;Detail:string}
 interface Bridge {
+  BeginImages(id:number,version:string,format:string,dpi:number,count:number):Promise<boolean>
+  SaveImage(seq:number,encoded:string):Promise<void>
+  EndImages(commit:boolean):Promise<string>
   ExportPages(id:number,version:string,edits:{Page:number;Turn:number}[]):Promise<{Dir:string;Bytes:number;Pages:number}>
   Convert(id:number,op:string):Promise<{Dir:string;Message:string;Pages:number;Bytes:number}>
   Move(id:number,index:number,delta:number):Promise<void>
