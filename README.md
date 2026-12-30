@@ -210,7 +210,7 @@ Windows x64 完整版采用单个离线安装程序。以下说明适用于新�
 - 从 [Releases](https://github.com/L-alika/DocTrans/releases) 获取 `DocTrans-Setup-<version>.exe`，可用同页 SHA256SUMS.txt 核对。
 - 双击后选择非 C 盘的可写专用目录。有固定 D 盘时推荐 `D:\DocTrans`。只有 C 盘时需先提供其他可写磁盘。安装包不修改系统或用户环境变量，不运行系统级 VC++、Java、Python 或 Office 安装程序。Windows 仍可能在系统盘创建临时文件、快捷方式及当前用户卸载记录。
 - 退出程序后，从 Windows 设置中卸载档通 DocTrans 或运行 `Uninstall.exe`。卸载按打包清单删除文件，保留 `data` 和其他用户文件。更换盘符前先卸载、备份，再将保留的数据迁移到新目录。旧版安装请先备份全部数据，使用旧版卸载程序时注意其数据清理选项。
-- 构建机需要 Windows x64、JDK 11、Maven、Git LFS、Node.js、PowerShell 7、Python 3.10 x64、7-Zip、NSIS 3 和 Visual Studio C++ x64 可分发文件（可通过构建机的 DOCTRANS_CRT_DIR 指定 CRT 目录）。发布前检查各组件再分发授权。运行以下命令准备完整包。
+- 构建机需要 Windows x64、JDK 11、Maven、Git LFS、Node.js、PowerShell 7。脚本可自动获取便携 7-Zip、pip 和 NSIS，复用嵌入式 Python 与 JDK 内的 VC++ DLL。首次准备工具需要网络。发布前检查各组件再分发授权。运行以下命令准备完整包。
 
   ```powershell
   & D:\Maven\apache-maven-3.9.16\bin\mvn.cmd -DskipTests package
@@ -221,6 +221,18 @@ Windows x64 完整版采用单个离线安装程序。以下说明适用于新�
   ```
 
   产物为 `electron-app/dist/DocTrans-Setup-<version>.exe`。可用 `CHECK_OFFLINE_COMPLETE.bat` 检查离线包完整性。构建若报 winCodeSign 符号链接权限错误：开启 Windows「开发人员模式」（设置 → 隐私和安全性 → 开发者选项），或用管理员 PowerShell 构建。
+
+#### Windows 打包模式
+
+在 `electron-app` 中运行。已有干净且通过运行库检查的 `dist/win-unpacked` 时，可直接使用第三列。修改源码、后端 JAR 或依赖后请重新构建。
+
+| 用途 | 完整构建 | 复用现有目录 | dist 输出 |
+| --- | --- | --- | --- |
+| 日常测试，zlib | `npm run build:win:fast` | `npm run pack:fast` | DocTrans-Setup-Fast-版本.exe |
+| 绿色版，低压缩 ZIP | `npm run build:win:portable` | `npm run pack:portable` | DocTrans-Portable-版本.zip |
+| 正式发布，LZMA | `npm run build:win` | `npm run pack:release` | DocTrans-Setup-版本.exe |
+
+安装包按已处理文件数显示进度，大文件耗时较长。ZIP 创建和完整性检查分别显示进度。请依次运行各模式。绿色版请完整解压到可写的独立目录后启动 `DocTrans.exe`，无需安装。备份同目录的 `data` 后再迁移或删除。打包器会拒绝包含用户数据目录的源文件夹。
 
 安装目录结构：
 

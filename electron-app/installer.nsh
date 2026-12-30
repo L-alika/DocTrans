@@ -1,11 +1,15 @@
 Unicode true
 RequestExecutionLevel user
 Name "档通 DocTrans"
-OutFile "dist\DocTrans-Setup-${VERSION}.exe"
+OutFile "dist\${OUTPUT_NAME}"
+!ifdef FAST
+  SetCompressor /FINAL zlib
+!else
+  SetCompressor /FINAL lzma
+  SetCompressorDictSize 32
+!endif
 Icon "assets\icon.ico"
 UninstallIcon "assets\icon.ico"
-SetCompressor /FINAL lzma
-SetCompressorDictSize 32
 CRCCheck force
 ShowInstDetails show
 ShowUninstDetails show

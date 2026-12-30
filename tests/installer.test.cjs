@@ -31,3 +31,24 @@ test('directory policy rejects links in the build payload', {skip:process.platfo
     fs.symlinkSync(os.tmpdir(),path.join(dir,'link'));
     assert.throws(()=>manifest(dir),/Unexpected packaged path/);
 });
+
+test('packaging counts only files and refuses personal data in portable builds', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-'));
+    t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+    fs.mkdirSync(path.join(dir, 'runtime'));
+    fs.writeFileSync(path.join(dir, 'runtime', 'x.dll'), 'test');
+    const stats = {files:0};
+    manifest(dir, stats);
+    assert.equal(stats.files, 1);
+    fs.mkdirSync(path.join(dir, 'data'));
+    assert.throws(() => manifest(dir), /Unexpected packaged path/);
+});
+
+test('release remains LZMA and all packaging modes have distinct commands', async () => {
+    assert.match(nsis, /!ifdef FAST\s+SetCompressor \/FINAL zlib\s+!else\s+SetCompressor \/FINAL lzma/);
+    const {scripts} = require('../electron-app/package.json');
+    for (const mode of ['portable','fast','release']) {
+        assert.equal(scripts['pack:' + mode], 'node scripts/build-setup.js ' + mode);
+    }
+    await assert.rejects(require('../electron-app/scripts/build-setup').build('typo'), /Expected/);
+});
