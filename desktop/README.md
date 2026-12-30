@@ -1,6 +1,6 @@
 # 档通 PDF 工具 · Windows x64 测试版
 
-解压到可写的独立文件夹，双击 DocTrans-PDF-x64.exe。需要已有的 Microsoft Edge WebView2 Runtime。此版本不安装运行库、不注册卸载项、不修改系统环境变量。测试包未签名，请仅使用可信的本地文档测试。请保留原有安装版用于 OCR、Office、OFD 和档案转换。
+解压到可写的独立文件夹，双击 DocTrans-PDF-x64.exe。需要已有的 Microsoft Edge WebView2 Runtime。此版本不安装运行库、不注册卸载项、不修改系统环境变量。测试包未签名，请仅使用可信的本地文档测试。请保留原有安装版用于档案业务转换。
 
 ## 操作
 
@@ -18,6 +18,8 @@
 | 页面管理 | 一份 128 MB 以内的 PDF | 按调整后的顺序保存全部页面或提取选中页 |
 | 图片处理 | JPG、PNG、BMP、TIFF，可批量 | 压缩、格式转换、缩放、去白边、扫描增强、转灰度 |
 | OCR 双层 PDF | JPG、PNG、BMP、TIFF、扫描 PDF，可批量 | PP-OCR 识别生成可搜索、可复制的双层 PDF |
+| OFD 输出 | JPG、PNG、BMP、TIFF、PDF，可批量 | 单层 OFD（仅底图）或双层 OFD（OCR 透明文字层） |
+| Office 转换 | DOC/DOCX、XLS/XLSX、PPT/PPTX、ODT/ODS/ODP、RTF，可批量 | 转 PDF（保留文字层）或单层/双层 OFD，需 LibreOffice |
 
 页数校验不能验证内容完整性。签章、交互表单、加密文件请保留原件并人工核对。测试版不含登录、授权及正式安装器。
 
@@ -69,3 +71,19 @@
 - 扫描 DPI 决定图片页的页面尺寸（默认 300）。PDF 按扫描件处理：提取每页最大的嵌入图识别并按原页面尺寸重建，矢量文字、签章和表单不会保留；没有扫描图的页面会明确报错。
 - 自动纠偏只在多行文字角度一致且倾斜 1°–8° 时旋转，并以复识别置信度不下降为保留条件；正常摆正的扫描件不会被转动。
 - 页面图片以 JPEG（质量 95）嵌入。文字层不嵌入字体程序（文字不可见，搜索/复制靠 ToUnicode 映射），文件体积主要来自扫描图本身。
+
+## OFD 输出
+
+选择「OFD 输出」，添加图片或 PDF，选择单层或双层后开始。每个输入文件生成一份同名 OFD（GB/T 33190 容器），生成后自动校验结构、页数与资源引用，校验不过不保留产物。原文件不变，单文件失败不中断整批，取消不保留本批次结果。
+
+- 单层 OFD 只有整页底图，不跑 OCR。双层 OFD 在底图上叠加透明文字层（宋体声明、不嵌入字体文件），可在 OFD 阅读器中搜索、选中和复制；需要与 OCR 双层 PDF 相同的 OCR 组件与模型。
+- 扫描 PDF 提取每页主图生成 OFD 并保留原页面尺寸；矢量 PDF 在单层模式下用 LibreOffice 逐页渲染（需已装 LibreOffice），双层模式仍按扫描件处理、无扫描图时明确报错。矢量图形、链接、签章和表单不会保留。
+- OFD 能否被数科、福昕、WPS 等阅读器正常打开和检索，需在目标机器实机验证；产物可用仓库脚本 `python scripts/validate_ofd.py <file.ofd>` 自查结构。
+
+## Office 转换
+
+选择「Office 转换」，添加 Word/Excel/PPT 文档（新旧格式及 ODT/ODS/ODP、RTF），选择输出 PDF、单层 OFD 或双层 OFD。转换由本机 LibreOffice 无界面完成，与旧版路线一致；未找到 LibreOffice 时工具会明确提示安装方法，不会假装转换成功。
+
+- 查找顺序：环境变量 `DOCTRANS_LIBREOFFICE` / `LIBREOFFICE_PATH`、程序同目录 `libreoffice/` 便携版、系统安装目录、PATH。请从 https://www.libreoffice.org/download/ 安装，或把便携版解压到程序同目录的 `libreoffice` 文件夹（内含 `program/soffice.exe`）。
+- 转 PDF 保留 LibreOffice 生成的矢量文字层，可直接搜索复制。转 OFD 时先生成 PDF，再逐页渲染为底图（200 DPI）合成 OFD；双层 OFD 的文字层来自 OCR 识别渲染页，准确率取决于版式清晰度，不等同于 PDF 原生文字层。
+- 有密码、损坏或 LibreOffice 不支持的文档会逐文件报错，不影响整批其他文件。

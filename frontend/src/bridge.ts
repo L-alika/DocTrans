@@ -13,6 +13,9 @@ export type ImageOptions = {
 }
 export type OcrOptions = {DPI:number; Deskew:boolean}
 export type OcrStatus = {Ready:boolean; ModelVersion:string; Message:string}
+export type OfdOptions = {Mode:'single'|'double'; DPI:number; Deskew:boolean}
+export type OfficeOptions = {Output:'pdf'|'ofd-single'|'ofd-double'; Deskew:boolean}
+export type OfficeStatus = {Ready:boolean; Version:string; Message:string}
 export type ConvertResult = {Dir:string;Message:string;Pages:number;Bytes:number;Done:number;Failed:number}
 interface Bridge {
   BeginImages(id:number,version:string,format:string,dpi:number,count:number):Promise<boolean>
@@ -24,6 +27,9 @@ interface Bridge {
   CancelProcess():Promise<void>
   OcrStatus():Promise<OcrStatus>
   RunOcr(id:number,options:OcrOptions):Promise<ConvertResult>
+  RunOfd(id:number,options:OfdOptions):Promise<ConvertResult>
+  OfficeStatus():Promise<OfficeStatus>
+  RunOffice(id:number,options:OfficeOptions):Promise<ConvertResult>
   Move(id:number,index:number,delta:number):Promise<void>
   Pick(folder:boolean):Promise<number>
   Tasks():Promise<Task[]>
