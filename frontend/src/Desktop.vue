@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings,type ImageOptions} from './bridge'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus} from './bridge'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -12,15 +12,22 @@ const tools=[
  {id:'merge',icon:Combine,title:'合并 PDF',desc:'按列表顺序合并多份 PDF'},
  {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
  {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'},
- {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'}
+ {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'},
+ {id:'ocr',icon:ScanText,title:'OCR 双层 PDF',desc:'图片/PDF 识别生成可搜索 PDF'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
+const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
+const ocrStatus=ref<OcrStatus|null>(null)
 const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const reason=computed(()=>{
  const t=task.value
  if(!t||t.Status!=='done'||!t.Count)return '请先完成文件扫描'
  if(active.value.id==='images')return t.ByKind['图片']===t.Count?'':'请单独添加 JPG 或 PNG'
  if(active.value.id==='process')return t.ByKind['图片']===t.Count?'':'请单独添加图片（JPG、PNG、BMP、TIFF）'
+ if(active.value.id==='ocr'){
+   if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
+   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
+ }
  if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
  return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
 })
@@ -31,6 +38,8 @@ async function convert(){
  try{
   const r=active.value.id==='process'
    ? await api.ProcessImages(selected.value,{...imageOpts.value})
+   : active.value.id==='ocr'
+   ? await api.RunOcr(selected.value,{...ocrOpts.value})
    : await api.Convert(selected.value,active.value.id)
   result.value=r.Dir?[r.Message,active.value.id==='process'?'':r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
@@ -89,6 +98,7 @@ onMounted(async()=>{
  }
  timer=window.setInterval(()=>{if(tasks.value.some(t=>['running','queued'].includes(t.Status)))refresh()},500)
  try{update(await api.Settings());ready.value=true}catch(e){fail(e)}
+ try{ocrStatus.value=await api.OcrStatus()}catch(e){fail(e)}
  await refresh()
 })
 onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
@@ -133,6 +143,15 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <label class="check"><input type="checkbox" v-model="imageOpts.Enhance" :disabled="busy">扫描增强</label>
 <label class="check"><input type="checkbox" v-model="imageOpts.Gray" :disabled="busy">转灰度</label>
 </div>
+<div v-if="active.id==='ocr'" class="image-opts">
+<label>扫描 DPI
+<select v-model.number="ocrOpts.DPI" :disabled="busy">
+<option :value="150">150</option><option :value="200">200</option>
+<option :value="300">300</option><option :value="600">600</option>
+</select></label>
+<label class="check"><input type="checkbox" v-model="ocrOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
+<span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
+</div>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
 <div class="summary">
@@ -158,7 +177,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <template v-if="task.Status==='done'">
 <span v-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
-<button v-if="busy&&active.id==='process'" @click="cancelProcess">取消处理</button>
+<button v-if="busy&&['process','ocr'].includes(active.id)" @click="cancelProcess">取消处理</button>
 </template>
 </div>
 </template>
@@ -174,7 +193,7 @@ section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
 .covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
 .covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
 .art{color:var(--red)}
-.covers.compact{grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
+.covers.compact{grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
 .compact .art{margin:0}
 .compact .check{display:none}
 .shift{min-height:28px;padding:0 4px}

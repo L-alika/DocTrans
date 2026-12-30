@@ -92,7 +92,31 @@ func (a *App) ProcessImages(id int, opts core.ImageOptions) (core.Result, error)
 		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
 		func() bool { return a.cancel.Load() })
 }
-func (a *App) CancelProcess() { a.cancel.Store(true) }
+func (a *App) CancelProcess()            { a.cancel.Store(true) }
+func (a *App) OcrStatus() core.OcrStatus { return core.CheckOcr() }
+func (a *App) RunOcr(id int, opts core.OcrOptions) (core.Result, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.Result{}, errors.New("已有处理任务运行中")
+	}
+	defer a.busy.Store(false)
+	a.cancel.Store(false)
+	items, err := a.queue.Inputs(id)
+	if err != nil {
+		return core.Result{}, err
+	}
+	engine, err := core.StartOcrEngine()
+	if err != nil {
+		return core.Result{}, err
+	}
+	defer engine.Close()
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.Result{}, err
+	}
+	return core.RunOcr(items, opts, dir, engine,
+		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
+		func() bool { return a.cancel.Load() })
+}
 func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Result, error) {
 	if !a.busy.CompareAndSwap(false, true) {
 		return core.Result{}, errors.New("请等待当前操作完成")
