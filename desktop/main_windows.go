@@ -30,6 +30,13 @@ type App struct {
 	queue  *core.Queue
 	scan   *core.Scanner
 	dir    string
+	// Stage 9: persistent task center, folder watching, full-text index.
+	center    *core.TaskCenter
+	centerErr error
+	watch     *core.WatchService
+	watchErr  error
+	index     *core.FulltextIndex
+	indexErr  error
 }
 
 func (a *App) start(paths []string) (int, error) {
@@ -59,119 +66,189 @@ func (a *App) ClearCache()                         { a.scan.Clear() }
 func (a *App) Settings() (core.Settings, error)    { return core.Load(a.dir) }
 func (a *App) Save(v core.Settings) error          { return core.Save(a.dir, v) }
 func (a *App) Move(id, index, delta int) error     { return a.queue.Move(id, index, delta) }
-func (a *App) Convert(id int, op string) (core.Result, error) {
-	if !a.busy.CompareAndSwap(false, true) {
-		return core.Result{}, errors.New("已有处理任务运行中")
+
+// ---- stage 9: task center, folder watching, full-text search ----
+//
+// The main batch conversions (image processing, OCR, OFD, Office,
+// table recognition and the whole-batch PDF operations) run as
+// persistent tasks: CreateBatchTask records the task in the data
+// directory and starts it; progress, pause/cancel/resume/retry live
+// in the task center panel and survive restarts.
+
+func (a *App) CreateBatchTask(id int, spec core.BatchSpec) (core.BatchTask, error) {
+	if a.center == nil {
+		return core.BatchTask{}, a.centerErr
 	}
-	defer a.busy.Store(false)
 	items, err := a.queue.Inputs(id)
 	if err != nil {
-		return core.Result{}, err
+		return core.BatchTask{}, err
+	}
+	// Fail fast on missing components instead of creating a task
+	// that can only pause; a task created earlier still pauses and
+	// can continue once the component is installed.
+	switch spec.Op {
+	case "ocr", "table":
+		if st := core.CheckOcr(); !st.Ready {
+			return core.BatchTask{}, errors.New(st.Message)
+		}
+	case "ofd":
+		if spec.Ofd.Mode == "double" {
+			if st := core.CheckOcr(); !st.Ready {
+				return core.BatchTask{}, errors.New(st.Message)
+			}
+		}
+	case "office":
+		if st := core.CheckOffice(); !st.Ready {
+			return core.BatchTask{}, errors.New(st.Message)
+		}
+		if spec.Office.Output == "ofd-double" {
+			if st := core.CheckOcr(); !st.Ready {
+				return core.BatchTask{}, errors.New(st.Message)
+			}
+		}
 	}
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
 	if err != nil || dir == "" {
-		return core.Result{}, err
+		return core.BatchTask{}, err
 	}
-	return core.Convert(items, op, dir, func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) })
+	task, err := a.center.Create("", spec, items, dir, false, "manual")
+	if err != nil {
+		return core.BatchTask{}, err
+	}
+	if err := a.center.Start(task.ID); err != nil {
+		return core.BatchTask{}, err
+	}
+	return task, nil
 }
-func (a *App) ProcessImages(id int, opts core.ImageOptions) (core.Result, error) {
-	if !a.busy.CompareAndSwap(false, true) {
-		return core.Result{}, errors.New("已有处理任务运行中")
+func (a *App) BatchTasks() ([]core.BatchTask, error) {
+	if a.center == nil {
+		return nil, a.centerErr
 	}
-	defer a.busy.Store(false)
-	a.cancel.Store(false)
-	items, err := a.queue.Inputs(id)
-	if err != nil {
-		return core.Result{}, err
+	return a.center.List(), nil
+}
+func (a *App) ControlBatchTask(id, action string) error {
+	if a.center == nil {
+		return a.centerErr
 	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
-	if err != nil || dir == "" {
-		return core.Result{}, err
+	return a.center.Control(id, action)
+}
+func (a *App) RetryBatchItem(id string, index int) error {
+	if a.center == nil {
+		return a.centerErr
 	}
-	return core.ProcessImages(items, opts, dir,
-		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
-		func() bool { return a.cancel.Load() })
+	return a.center.RetryItem(id, index)
 }
 func (a *App) CancelProcess()            { a.cancel.Store(true) }
 func (a *App) OcrStatus() core.OcrStatus { return core.CheckOcr() }
-func (a *App) RunOcr(id int, opts core.OcrOptions) (core.Result, error) {
-	if !a.busy.CompareAndSwap(false, true) {
-		return core.Result{}, errors.New("已有处理任务运行中")
-	}
-	defer a.busy.Store(false)
-	a.cancel.Store(false)
-	items, err := a.queue.Inputs(id)
-	if err != nil {
-		return core.Result{}, err
-	}
-	engine, err := core.StartOcrEngine()
-	if err != nil {
-		return core.Result{}, err
-	}
-	defer engine.Close()
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
-	if err != nil || dir == "" {
-		return core.Result{}, err
-	}
-	return core.RunOcr(items, opts, dir, engine,
-		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
-		func() bool { return a.cancel.Load() })
+func (a *App) OfficeStatus() core.OfficeStatus {
+	return core.CheckOffice()
 }
-func (a *App) OfficeStatus() core.OfficeStatus { return core.CheckOffice() }
-func (a *App) RunOfd(id int, opts core.OfdOptions) (core.Result, error) {
-	if !a.busy.CompareAndSwap(false, true) {
-		return core.Result{}, errors.New("已有处理任务运行中")
+
+func (a *App) WatchRules() ([]core.WatchRuleView, error) {
+	if a.watch == nil {
+		return nil, a.watchErr
 	}
-	defer a.busy.Store(false)
-	a.cancel.Store(false)
-	items, err := a.queue.Inputs(id)
-	if err != nil {
-		return core.Result{}, err
-	}
-	var engine core.OcrEngine
-	if opts.Mode == "double" {
-		engine, err = core.StartOcrEngine()
-		if err != nil {
-			return core.Result{}, err
-		}
-		defer engine.Close()
-	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
-	if err != nil || dir == "" {
-		return core.Result{}, err
-	}
-	return core.RunOfd(items, opts, dir, engine,
-		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
-		func() bool { return a.cancel.Load() })
+	return a.watch.Rules(), nil
 }
-func (a *App) RunOffice(id int, opts core.OfficeOptions) (core.Result, error) {
+func (a *App) SaveWatchRule(rule core.WatchRule) (core.WatchRule, error) {
+	if a.watch == nil {
+		return core.WatchRule{}, a.watchErr
+	}
+	return a.watch.SaveRule(rule)
+}
+func (a *App) DeleteWatchRule(id string) error {
+	if a.watch == nil {
+		return a.watchErr
+	}
+	return a.watch.DeleteRule(id)
+}
+func (a *App) SetWatchEnabled(id string, enabled bool) error {
+	if a.watch == nil {
+		return a.watchErr
+	}
+	return a.watch.SetEnabled(id, enabled)
+}
+func (a *App) ScanWatchNow(id string) (int, error) {
+	if a.watch == nil {
+		return 0, a.watchErr
+	}
+	return a.watch.ScanNow(id)
+}
+func (a *App) RetryWatchFailed(id string) (int, error) {
+	if a.watch == nil {
+		return 0, a.watchErr
+	}
+	return a.watch.RetryFailed(id)
+}
+func (a *App) WatchHistory(ruleID string) ([]core.WatchHistory, error) {
+	if a.watch == nil {
+		return nil, a.watchErr
+	}
+	return a.watch.History(ruleID, 50), nil
+}
+func (a *App) PickDirectory(title string) (string, error) {
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: title, CanCreateDirectories: true})
+}
+
+func (a *App) FulltextStats() (core.FulltextStats, error) {
+	if a.index == nil {
+		return core.FulltextStats{}, a.indexErr
+	}
+	return a.index.Stats(), nil
+}
+func (a *App) SearchFulltext(query string) (core.SearchResult, error) {
+	if a.index == nil {
+		return core.SearchResult{}, a.indexErr
+	}
+	return a.index.Search(query, 100), nil
+}
+func (a *App) IndexBatch(id int) (core.IndexResult, error) {
+	if a.index == nil {
+		return core.IndexResult{}, a.indexErr
+	}
 	if !a.busy.CompareAndSwap(false, true) {
-		return core.Result{}, errors.New("已有处理任务运行中")
+		return core.IndexResult{}, errors.New("已有处理任务运行中")
 	}
 	defer a.busy.Store(false)
-	a.cancel.Store(false)
 	items, err := a.queue.Inputs(id)
 	if err != nil {
-		return core.Result{}, err
+		return core.IndexResult{}, err
 	}
-	if st := core.CheckOffice(); !st.Ready {
-		return core.Result{}, errors.New(st.Message)
+	paths := make([]string, len(items))
+	for i, item := range items {
+		paths[i] = item.Path
 	}
-	var engine core.OcrEngine
-	if opts.Output == "ofd-double" {
-		engine, err = core.StartOcrEngine()
-		if err != nil {
-			return core.Result{}, err
-		}
-		defer engine.Close()
+	return a.index.IndexFiles(paths,
+		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) }), nil
+}
+func (a *App) IndexFolder() (core.IndexResult, error) {
+	if a.index == nil {
+		return core.IndexResult{}, a.indexErr
 	}
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.IndexResult{}, errors.New("已有处理任务运行中")
+	}
+	defer a.busy.Store(false)
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "选择要建全文索引的文件夹（递归索引 PDF/OFD 文字层）"})
 	if err != nil || dir == "" {
-		return core.Result{}, err
+		return core.IndexResult{}, err
 	}
-	return core.RunOffice(items, opts, dir, engine,
-		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
-		func() bool { return a.cancel.Load() })
+	return a.index.IndexDir(dir,
+		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) })
+}
+func (a *App) PruneFulltext() (int, error) {
+	if a.index == nil {
+		return 0, a.indexErr
+	}
+	return a.index.Prune()
+}
+func (a *App) ClearFulltext() error {
+	if a.index == nil {
+		return a.indexErr
+	}
+	return a.index.Clear()
 }
 
 // ---- stage 8: archive business ----
@@ -257,29 +334,6 @@ func (a *App) CreateArchiveFolders(rule core.ArchiveRule, count int) (core.Resul
 	}
 	return core.CreateArchiveFolders(rule, count, dir)
 }
-func (a *App) RunTable(id int, opts core.TableOptions) (core.TableResult, error) {
-	if !a.busy.CompareAndSwap(false, true) {
-		return core.TableResult{}, errors.New("已有处理任务运行中")
-	}
-	defer a.busy.Store(false)
-	a.cancel.Store(false)
-	items, err := a.queue.Inputs(id)
-	if err != nil {
-		return core.TableResult{}, err
-	}
-	engine, err := core.StartOcrEngine()
-	if err != nil {
-		return core.TableResult{}, err
-	}
-	defer engine.Close()
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
-	if err != nil || dir == "" {
-		return core.TableResult{}, err
-	}
-	return core.RunTable(items, opts, dir, engine,
-		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
-		func() bool { return a.cancel.Load() })
-}
 func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Result, error) {
 	if !a.busy.CompareAndSwap(false, true) {
 		return core.Result{}, errors.New("请等待当前操作完成")
@@ -341,6 +395,26 @@ func main() {
 		log.Fatal(err)
 	}
 	a := &App{dir: dir, queue: core.NewQueue(), scan: &core.Scanner{DataDir: dir}}
+	a.center, a.centerErr = core.NewTaskCenter(dir)
+	a.index, a.indexErr = core.NewFulltextIndex(dir)
+	if a.center != nil {
+		a.watch, a.watchErr = core.NewWatchService(dir, a.center)
+		a.center.SetHooks(
+			func(task core.BatchTask) {
+				if a.ctx != nil {
+					runtime.EventsEmit(a.ctx, "batch-task", task.ID)
+				}
+			},
+			func(outputPath string) {
+				// Products with a text layer join the full-text
+				// index automatically; failures never fail the task.
+				if a.index != nil {
+					a.index.IndexFilesDeferred([]string{outputPath})
+				}
+			})
+	} else {
+		a.watchErr = a.centerErr
+	}
 	err = wails.Run(&options.App{
 		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
 		AssetServer:        &assetserver.Options{Assets: assets, Handler: http.HandlerFunc(a.queue.Preview)},
@@ -349,6 +423,9 @@ func main() {
 		DragAndDrop:        &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		OnStartup: func(ctx context.Context) {
 			a.ctx = ctx
+			if a.watch != nil {
+				a.watch.Start()
+			}
 			runtime.OnFileDrop(ctx, func(_, _ int, paths []string) {
 				id, err := a.start(paths)
 				if err != nil {
@@ -362,6 +439,17 @@ func main() {
 			if a.busy.Load() {
 				runtime.EventsEmit(ctx, "pdf-step", "处理完成后即可关闭窗口")
 				return true
+			}
+			// Batch tasks persist: pause them and let the program
+			// close; they can continue on the next start.
+			if a.watch != nil {
+				a.watch.Stop()
+			}
+			if a.center != nil {
+				a.center.SuspendAll()
+			}
+			if a.index != nil {
+				a.index.Flush()
 			}
 			return false
 		},

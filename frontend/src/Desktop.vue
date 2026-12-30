@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus,type QcOptions,type QcReport,type TableOptions,type TableResult} from './bridge'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table,ListTodo} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus,type QcOptions,type QcReport,type TableOptions,type BatchSpec} from './bridge'
 import ArchivePanel from './ArchivePanel.vue'
+import TaskPanel from './TaskPanel.vue'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -19,7 +20,8 @@ const tools=[
  {id:'office',icon:FileSpreadsheet,title:'Office 转换',desc:'Word/Excel/PPT 转 PDF 或 OFD'},
  {id:'qc',icon:ClipboardCheck,title:'转换前质检',desc:'DPI、空白页、模糊检测报告'},
  {id:'archive',icon:Archive,title:'档案著录',desc:'元数据模板、批量著录、档号规则'},
- {id:'table',icon:Table,title:'表格识别',desc:'OCR 表格转 Excel/CSV'}
+ {id:'table',icon:Table,title:'表格识别',desc:'OCR 表格转 Excel/CSV'},
+ {id:'tasks',icon:ListTodo,title:'任务中心',desc:'任务续跑、文件夹监控、全文检索'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
 const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
@@ -30,7 +32,6 @@ const officeStatus=ref<OfficeStatus|null>(null)
 const qcOpts=ref<QcOptions>({DpiWarn:200,DpiFail:150,BlankPercent:0.1,NearBlankPercent:1,BlurWarn:500,BlurFail:100,MaxPages:100})
 const qcReport=ref<QcReport|null>(null)
 const tableOpts=ref<TableOptions>({Format:'xlsx',Deskew:true})
-const tableResult=ref<TableResult|null>(null)
 const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const reason=computed(()=>{
  const t=task.value
@@ -50,7 +51,7 @@ const reason=computed(()=>{
    if(officeOpts.value.Output==='ofd-double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
    return t.ByKind.Office===t.Count?'':'请单独添加 Office 文档'
  }
- if(active.value.id==='archive')return ''
+ if(active.value.id==='archive'||active.value.id==='tasks')return ''
  if(active.value.id==='qc')return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
  if(active.value.id==='table'){
    if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
@@ -59,30 +60,31 @@ const reason=computed(()=>{
  if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
  return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
 })
+function batchSpec():BatchSpec{
+ const id=active.value.id
+ return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,
+  ConvertOp:id,Image:{...imageOpts.value},Ocr:{...ocrOpts.value},
+  Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
+}
 async function convert(){
  if(busy.value||reason.value)return
  if(['pages','raster'].includes(active.value.id)){editor.value=selected.value;return}
- busy.value=true;progress.value='请选择保存位置';note.value='';result.value=''
- qcReport.value=null;tableResult.value=null
- try{
-  if(active.value.id==='qc'){
+ if(active.value.id==='qc'){
+  busy.value=true;progress.value='请选择保存位置';note.value='';result.value='';qcReport.value=null
+  try{
    const r=await api.RunQc(selected.value,{...qcOpts.value})
-   qcReport.value=r;result.value=r.Message+' · 报告：'+r.Dir;return
-  }
-  if(active.value.id==='table'){
-   const r=await api.RunTable(selected.value,{...tableOpts.value})
-   tableResult.value=r;result.value=r.Message+' · '+r.Dir;return
-  }
-  const r=active.value.id==='process'
-   ? await api.ProcessImages(selected.value,{...imageOpts.value})
-   : active.value.id==='ocr'
-   ? await api.RunOcr(selected.value,{...ocrOpts.value})
-   : active.value.id==='ofd'
-   ? await api.RunOfd(selected.value,{...ofdOpts.value})
-   : active.value.id==='office'
-   ? await api.RunOffice(selected.value,{...officeOpts.value})
-   : await api.Convert(selected.value,active.value.id)
-  result.value=r.Dir?[r.Message,active.value.id==='process'?'':r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
+   qcReport.value=r;result.value=r.Message+' · 报告：'+r.Dir
+  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
+  return
+ }
+ // Batch conversions run as persistent tasks (pause/resume/retry in
+ // the task center, survive restarts).
+ busy.value=true;progress.value='请选择保存位置';note.value='';result.value='';qcReport.value=null
+ try{
+  const task=await api.CreateBatchTask(selected.value,batchSpec())
+  if(!task.ID)return
+  result.value='已创建任务「'+task.Name+'」，可在任务中心暂停、继续、重试失败文件'
+  active.value=tools.find(t=>t.id==='tasks')!
  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
 }
 async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
@@ -231,20 +233,13 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
 </div>
 <ArchivePanel v-if="active.id==='archive'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0" :busy="busy" @busy="busy=$event"/>
+<TaskPanel v-if="active.id==='tasks'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0"/>
 <div v-if="qcReport" class="report">
 <template v-for="f in qcReport.Files" :key="f.Path">
 <div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
 <span v-for="c in f.Checks.filter(c=>c.Status!=='PASS')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
 </template>
 <div v-if="qcReport.Pass===qcReport.Total">全部通过</div>
-</div>
-<div v-if="tableResult&&tableResult.Preview.length" class="report">
-<template v-for="sheet in tableResult.Preview" :key="sheet.Name">
-<b>{{sheet.Name}}</b>
-<table class="preview"><tbody>
-<tr v-for="(row,i) in sheet.Rows" :key="i"><td v-for="(cell,j) in row" :key="j">{{cell}}</td></tr>
-</tbody></table>
-</template>
 </div>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
@@ -270,9 +265,10 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <button v-else :disabled="busy" @click="control('remove')">移除记录</button>
 <template v-if="task.Status==='done'">
 <span v-if="active.id==='archive'" class="hint">在上方档案著录面板操作</span>
+<span v-else-if="active.id==='tasks'" class="hint">在上方任务中心面板操作</span>
 <span v-else-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
-<button v-if="busy&&['process','ocr','ofd','office','qc','table'].includes(active.id)" @click="cancelProcess">取消处理</button>
+<button v-if="busy&&active.id==='qc'" @click="cancelProcess">取消处理</button>
 </template>
 </div>
 </template>

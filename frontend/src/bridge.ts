@@ -33,19 +33,62 @@ export type ArchiveRule = {Segments:ArchiveSegment[];SeqStart:number;Folder:stri
 export type ArchivePreview = {Numbers:string[];Paths:string[]}
 export type TableOptions = {Format:'xlsx'|'csv';Deskew:boolean}
 export type TableResult = {Dir:string;Message:string;Pages:number;Bytes:number;Done:number;Failed:number;Preview:{Name:string;Rows:string[][]}[]}
+export type BatchSpec = {
+  Op:string; ConvertOp:string
+  Image:ImageOptions; Ocr:OcrOptions; Ofd:OfdOptions; Office:OfficeOptions; Table:TableOptions
+}
+export type BatchItem = {
+  Path:string; Name:string; Kind:string; Size:number
+  Status:'pending'|'running'|'done'|'failed'; Error:string
+  OutputName:string; OutputPath:string; Attempts:number; Pages:number; Bytes:number
+  StartedAt:string; FinishedAt:string; Preview:{Name:string;Rows:string[][]}[]|null
+}
+export type BatchTask = {
+  ID:string; Name:string
+  Status:'queued'|'running'|'paused'|'done'|'failed'|'cancelled'
+  Message:string; Source:string; OutputDir:string; Spec:BatchSpec
+  Items:BatchItem[]; CreatedAt:string; UpdatedAt:string
+  Done:number; Failed:number; Pending:number; Running:number
+}
+export type WatchRule = {
+  ID:string; Name:string; SourceDir:string; OutputDir:string; Spec:BatchSpec
+  Extensions:string[]|null; IncludeSubdirs:boolean; Enabled:boolean
+  ScanIntervalSec:number; StableScans:number; MaxAttempts:number
+  Disposition:'keep'|'move'; ProcessedDir:string
+  CreatedAt:string; UpdatedAt:string; LastScanAt:string; LastError:string
+}
+export type WatchRuleView = {Rule:WatchRule; Submitted:number; Done:number; Failed:number}
+export type WatchHistory = {RuleID:string; RuleName:string; Path:string; Status:string; Message:string; At:string}
+export type FulltextStats = {Docs:number; Pages:number; Chars:number}
+export type IndexResult = {Indexed:number; Skipped:number; Failed:number; Removed:number; Message:string; Errors:string[]|null}
+export type SearchHit = {Path:string; Name:string; Page:number; Snippet:string; MatchStart:number; MatchLength:number; Count:number}
+export type SearchResult = {Hits:SearchHit[]; Total:number; Message:string}
 interface Bridge {
   BeginImages(id:number,version:string,format:string,dpi:number,count:number):Promise<boolean>
   SaveImage(seq:number,encoded:string):Promise<void>
   EndImages(commit:boolean):Promise<string>
   ExportPages(id:number,version:string,edits:{Page:number;Turn:number}[]):Promise<{Dir:string;Bytes:number;Pages:number}>
-  Convert(id:number,op:string):Promise<ConvertResult>
-  ProcessImages(id:number,options:ImageOptions):Promise<ConvertResult>
   CancelProcess():Promise<void>
+  CreateBatchTask(id:number,spec:BatchSpec):Promise<BatchTask>
+  BatchTasks():Promise<BatchTask[]>
+  ControlBatchTask(id:string,action:string):Promise<void>
+  RetryBatchItem(id:string,index:number):Promise<void>
+  WatchRules():Promise<WatchRuleView[]>
+  SaveWatchRule(rule:WatchRule):Promise<WatchRule>
+  DeleteWatchRule(id:string):Promise<void>
+  SetWatchEnabled(id:string,enabled:boolean):Promise<void>
+  ScanWatchNow(id:string):Promise<number>
+  RetryWatchFailed(id:string):Promise<number>
+  WatchHistory(ruleId:string):Promise<WatchHistory[]>
+  PickDirectory(title:string):Promise<string>
+  FulltextStats():Promise<FulltextStats>
+  SearchFulltext(query:string):Promise<SearchResult>
+  IndexBatch(id:number):Promise<IndexResult>
+  IndexFolder():Promise<IndexResult>
+  PruneFulltext():Promise<number>
+  ClearFulltext():Promise<void>
   OcrStatus():Promise<OcrStatus>
-  RunOcr(id:number,options:OcrOptions):Promise<ConvertResult>
-  RunOfd(id:number,options:OfdOptions):Promise<ConvertResult>
   OfficeStatus():Promise<OfficeStatus>
-  RunOffice(id:number,options:OfficeOptions):Promise<ConvertResult>
 
   RunQc(id:number,options:QcOptions):Promise<QcReport>
   ArchiveTemplates():Promise<MetaTemplate[]>
@@ -61,7 +104,6 @@ interface Bridge {
   DefaultArchiveRule():Promise<ArchiveRule>
   PreviewArchiveNumbers(rule:ArchiveRule,count:number):Promise<ArchivePreview>
   CreateArchiveFolders(rule:ArchiveRule,count:number):Promise<ConvertResult>
-  RunTable(id:number,options:TableOptions):Promise<TableResult>
   Move(id:number,index:number,delta:number):Promise<void>
   Pick(folder:boolean):Promise<number>
   Tasks():Promise<Task[]>
