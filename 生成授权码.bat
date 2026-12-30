@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-echo DocTrans - 授权码生成器
+echo DocTrans - License Generator
 set "ROOT=%~dp0"
 pushd "%ROOT%tools\license-generator" || exit /b 1
 if not exist "LicenseGenerator.java" goto missing
@@ -21,16 +21,16 @@ if exist "license-private.txt" goto issue
 if exist "license-public.txt" goto restore
 if defined PDFUTIL_LICENSE_PUBLIC_KEY goto restore
 
-echo [首次使用] 当前目录没有授权密钥。
-echo 如果以前发过授权码，请按 N 并找回原密钥。新密钥签发的授权码需要客户端使用对应的新公钥。
-choice /C YN /N /M "首次使用，创建新的授权密钥？[Y/N] "
+echo No license keys found.
+echo If you have issued licenses before, press N and restore your original keys.
+choice /C YN /M "First use only - create a new key pair?"
 if not "%ERRORLEVEL%"=="1" goto cancel
 "%JAVA_BIN%\java.exe" -Dfile.encoding=UTF-8 -cp "%JAVA_BIN%" LicenseGenerator.java keygen
 if errorlevel 1 goto keyerror
 if not exist "license-private.txt" goto keyerror
 if not exist "license-public.txt" goto keyerror
-echo [重要] 请安全备份 license-private.txt，不要把私钥发给客户或放进安装包。
-echo [提示] 客户端必须配置 license-public.txt 中的公钥才能验证授权码。
+echo Keep license-private.txt private and back it up securely.
+echo Configure DocTrans with the public key from license-public.txt.
 
 :issue
 "%JAVA_BIN%\java.exe" -Dfile.encoding=UTF-8 -cp "%JAVA_BIN%" LicenseGenerator.java
@@ -45,28 +45,28 @@ if not errorlevel 1 set "JAVA_BIN=%~f1"
 exit /b 0
 
 :restore
-echo [停止] 已有公钥但缺少私钥，请将配套的 license-private.txt 恢复到以下目录。
+echo Public key found. Restore the matching license-private.txt in this folder:
 echo "%CD%"
 set "RESULT=1"
 goto done
 
 :cancel
-echo 已取消，未创建密钥。
+echo Cancelled. No keys created.
 set "RESULT=1"
 goto done
 
 :keyerror
-echo [错误] 密钥初始化未完成，请检查当前目录的文件和写入权限。
+echo Key setup failed. Check the files and folder permissions.
 set "RESULT=1"
 goto done
 
 :missing
-echo [错误] 找不到 tools\license-generator\LicenseGenerator.java
+echo Missing tools\license-generator\LicenseGenerator.java
 set "RESULT=1"
 goto done
 
 :nojava
-echo [错误] 未找到支持源码运行的 Java 11 或更高版本。请检查项目内的 runtime\jdk 或本机 JDK。
+echo Java 11 or newer with compiler support is required.
 set "RESULT=1"
 
 :done
