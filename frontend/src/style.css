@@ -136,11 +136,6 @@ section {
 .dragging * {
   pointer-events: none;
 }
-h1 {
-  font-size: clamp(24px, 3vw, 33px);
-  margin: 0 0 10px;
-  letter-spacing: 1px;
-}
 p {
   margin: 0;
   color: var(--muted);
@@ -175,7 +170,7 @@ button svg:not(.art) {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 20px;
-  margin: 38px auto 34px;
+  margin: 4px auto 30px;
   max-width: 660px;
 }
 .covers button {
@@ -276,7 +271,7 @@ button svg:not(.art) {
   .covers {
     grid-template-columns: 1fr;
     gap: 13px;
-    margin: 20px auto;
+    margin: 0 auto 20px;
   }
   .covers button {
     display: grid;

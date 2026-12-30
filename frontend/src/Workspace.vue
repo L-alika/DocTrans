@@ -96,7 +96,7 @@ onUnmounted(() => window.removeEventListener("paste", paste));
     />
     <section :class="{ dragging }">
       <div class="tab">
-        文档转换
+        {{ !w.files.length || route.path === "/" ? "文档转换" : route.path === "/files" ? "整理文件" : "核对输出" }}
         <span
           >{{
             !w.files.length || route.path === "/"
@@ -110,8 +110,6 @@ onUnmounted(() => window.removeEventListener("paste", paste));
       </div>
       <div class="paper">
         <template v-if="route.path === '/' || !w.files.length">
-          <h1>这次，怎么处理文件？</h1>
-          <p>选择一种方式，或直接将文件拖到这里</p>
           <div class="covers">
             <button
               v-for="(o, i) in options"
@@ -139,7 +137,7 @@ onUnmounted(() => window.removeEventListener("paste", paste));
               已选 {{ w.files.length }} 项 <ArrowRight />
             </button>
           </div>
-          <p class="hint">支持 PDF、OFD、Office 和图片 · Ctrl + V 粘贴文件</p>
+          <p class="hint">PDF、OFD、Office、图片 · 支持拖放或 Ctrl + V 粘贴</p>
         </template>
         <template v-else>
           <button
@@ -148,7 +146,6 @@ onUnmounted(() => window.removeEventListener("paste", paste));
           >
             <ArrowLeft />返回上一步
           </button>
-          <h1>{{ route.path === "/files" ? "整理文件" : "核对转换内容" }}</h1>
           <p>{{ w.mode }} · {{ w.files.length }} 个文件 · {{ total }}</p>
           <template v-if="route.path === '/files'">
             <div class="list">
