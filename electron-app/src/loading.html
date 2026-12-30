@@ -78,7 +78,11 @@
         </div>
 
         <!-- Version Info -->
-        <p class="text-xs text-slate-400 mt-6">版本 3.2.1</p>
+        <p class="text-xs text-slate-400 mt-6" id="version"></p>
+        <script>
+            const version = new URLSearchParams(location.search).get('version');
+            if (version) document.getElementById('version').textContent = '版本 ' + version;
+        </script>
     </div>
 </body>
 </html>

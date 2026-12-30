@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;padding:24px;background:radial-gradient(#dedbd6 .8px,transparent 1px) center/18px 18px #f5f4f1;color:#262327;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{margin:auto;width:min(100%,414px)}
+header,.row{display:flex;align-items:center;gap:10px}
+header{margin-bottom:24px;font-size:18px;font-weight:650}
+header::before{content:"⇄";background:#bb2031;color:white;border-radius:9px;width:32px;line-height:32px;text-align:center;font-size:22px}
+header small{font-size:15px}
+h1{background:#b71e30;color:white;border-radius:12px 18px 0 0;padding:6px 20px;width:fit-content;font-size:14px;margin:0}
+form{padding:24px;background:white;border-radius:0 15px 15px 15px;border-top:5px solid #b71e30;box-shadow:0 10px 28px #46162110}
+label{display:block;font-weight:600}
+input,textarea,button{font:inherit;color:inherit}
+input:not([type=checkbox]),textarea,.field{width:100%;min-width:0;background:#fbfaf9;padding:10px 12px;border-radius:9px;border:1px solid #dedbd7}
+.field input:not([type=checkbox]){padding:0;border:0;outline:none}
+.field:focus-within,input:focus,textarea:focus{outline:2px solid #ba233645;border-color:#bb2031}
+.field,.entry,textarea{margin-top:6px}
+textarea{height:100px;display:block;resize:vertical;overflow-wrap:anywhere}
+textarea,output{font:14px/1.5 Consolas,monospace}
+output{overflow-wrap:anywhere;flex:1}
+button{border:0;background:transparent;cursor:pointer;color:#ab1a2b;white-space:nowrap;padding:0}
+button:hover{text-decoration:underline}
+button:disabled{opacity:.6;cursor:default}
+.primary{background:#bc2031;color:white;padding:11px;width:100%;font-weight:600;border-radius:9px}
+.primary:hover{background:#a81827;text-decoration:none}
+p,small,.options{color:#716d70;font-size:13px}
+p{margin:7px 0 17px}
+.options{justify-content:space-between;margin-top:16px}
+.options label{font-weight:400}
+input[type=checkbox]{accent-color:#bc2031;vertical-align:middle;margin:0 5px 2px 0}
+[role=status]{color:#ad192d;font-size:13px;min-height:32px;padding:6px 0;overflow-wrap:anywhere}
+@media(max-width:380px),(max-height:560px){body{padding:12px}form{padding:16px}header{margin-bottom:12px}}

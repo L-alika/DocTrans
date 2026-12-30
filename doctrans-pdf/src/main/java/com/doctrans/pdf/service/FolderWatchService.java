@@ -1,5 +1,6 @@
 package com.doctrans.pdf.service;
 
+import com.doctrans.common.utils.DocTransPaths;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -774,7 +775,7 @@ public class FolderWatchService {
             dir = DocTransConfig.getPdfOutputDir();
         }
         if (StringUtils.isEmpty(dir)) {
-            dir = System.getProperty("user.home") + "/.pdfutil/output";
+            dir = DocTransPaths.root() + "/output";
         }
         try {
             return new File(dir).getCanonicalPath();

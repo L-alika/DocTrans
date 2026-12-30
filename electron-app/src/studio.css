@@ -107,3 +107,64 @@ html[data-theme="dark"] .bg-green-50{background:rgba(30,158,90,.16) !important}
 html[data-theme="dark"] .bg-orange-50,html[data-theme="dark"] .bg-amber-50{background:rgba(217,138,0,.16) !important}
 html[data-theme="dark"] .bg-blue-50{background:rgba(59,130,246,.16) !important}
 html[data-theme="dark"] .bg-yellow-50{background:rgba(234,179,8,.14) !important}
+
+/* 固定标题栏内的常用入口，次要功能保留在更多菜单。 */
+html:not([data-theme=dark]){--st-bg:#f4f5f7;--st-line:#e4e5ea;--st-ink:#24252d;--st-muted:#676a75}
+body{background-image:none!important}
+body main{margin-left:0}
+header #topTabBar{display:flex;flex-direction:row;align-items:center;margin-left:auto;width:auto;padding:0;gap:4px;overflow:visible;background:none!important;border:0!important}
+header #topTabBar::before{display:none}
+header #topTabBar button,#extraTabs summary{display:flex;align-items:center;width:auto;gap:6px;font-size:14px!important;padding:9px 12px!important;border-radius:9px;cursor:pointer;color:var(--st-muted)}
+#extraTabs{position:relative}
+#extraTabs summary{list-style:none}
+#extraTabs>div{position:absolute;right:0;top:44px;padding:8px;width:192px;border-radius:14px;background:var(--st-card);border:1px solid var(--st-line);box-shadow:var(--st-shadow);max-height:70vh;overflow:auto}
+header #extraTabs>div button{width:100%}
+#extraTabs:has(.text-primary) summary,#extraTabs summary:hover{color:var(--st-red);background:var(--st-red-soft)}
+#userInfo{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pdfConvertSection{overflow:auto;padding:clamp(54px,9vh,100px) 24px 24px;display:flex}
+#pdfConvertSection>div:first-child{position:relative;background:var(--st-card);width:min(100%,1060px);flex:none;margin:0 auto;padding:28px 32px 14px;border-radius:0 18px 18px;border:1px solid var(--st-line);border-top:3px solid var(--st-red);overflow:visible;box-shadow:var(--st-shadow)}
+.home-heading{position:absolute;top:-38px;left:-1px;right:0;margin:0}
+.home-heading h2{font-size:14px;font-weight:600;background:var(--st-red);padding:8px 44px 8px 22px;color:white;border-radius:12px 20px 0 0;clip-path:polygon(0 0,calc(100% - 24px) 0,100% 100%,0 100%)}
+#modeSettings legend,#dropZone .drop-symbol,#dropZone h3{display:none}
+#modeChoices{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+#modeChoices label{position:relative;flex-direction:column;justify-content:center;text-align:center;padding:18px 8px 22px;border-radius:15px;background:linear-gradient(165deg,var(--st-bg),var(--st-card) 78%)}
+#modeChoices label:has(:checked){background:linear-gradient(165deg,var(--st-red-soft),var(--st-card) 78%);box-shadow:inset 0 0 0 .5px var(--st-red)}
+#modeChoices input{position:absolute;right:16px;top:16px;accent-color:var(--st-red)}
+#modeChoices .art{height:clamp(100px,16vh,160px);width:100%;transition:transform .25s}
+#modeChoices label:hover .art{transform:translateY(-4px) rotate(-3deg)}
+#modeChoices b{font-size:18px}
+#modeChoices small{font-size:13px}
+#modeHint{margin:14px 0 4px}
+#advancedSettings{margin:12px 0;text-align:left}
+#advancedSettings summary{cursor:pointer;font-size:14px;font-weight:600;margin-bottom:12px}
+#pdfConvertSection #dropZone{box-shadow:none;padding:13px;border:1px dashed transparent!important;border-radius:12px}
+#pdfConvertSection #dropZone.drag-over{border-color:var(--st-red)!important}
+.import-actions{order:-1;margin:0 0 10px}
+.import-actions button{padding:12px 24px;font-size:15px}
+.destination{margin:8px 0 0;border:0;border-top:1px solid var(--st-line);border-radius:0;padding:14px 0}
+#pdfConvertSection #settingsPanel{width:100%;padding:0;border:none!important;overflow:visible;min-height:0}
+#pdfConvertSection #settingsPanel details{margin:0;padding:6px 0;border:none}
+#pdfConvertSection:not(.has-input) :is(#workQueue,.convert-actions){display:none}
+#pdfConvertSection.has-input #modeChoices label{flex-direction:row;text-align:left;padding:10px 30px 10px 6px}
+.has-input #modeChoices .art{width:62px;height:54px;flex:none}
+.has-input #modeChoices b{font-size:15px}
+.has-input #modeChoices small{display:none}
+.has-input #modeHint,.has-input #supportedFormatsTip{display:none}
+.has-input .import-actions{margin:0}
+.has-input .import-actions button{padding:8px 16px}
+#workQueue{flex:none;height:clamp(200px,34vh,480px);background:var(--st-card)}
+#settingsPanel .convert-actions{bottom:0;padding:12px 0;display:flex;justify-content:flex-end;gap:12px}
+.convert-actions button{max-width:220px}
+html[data-theme=dark] #topTabBar button:hover{background:#393034!important;color:white!important}
+html[data-theme=dark] #modeLabel{background:#40232c;color:#ffa7b3}
+@media(prefers-reduced-motion:reduce){#modeChoices label:hover .art{transform:none}}
+@media(max-width:1140px){header #topTabBar button{padding:8px!important;font-size:13px!important}header #topTabBar>button svg{display:none}}
+@media(max-height:760px){#pdfConvertSection{padding-top:52px}#pdfConvertSection>div:first-child{padding:15px 24px 8px}#modeChoices .art{height:96px}}
+#pdfConvertSection #modeHint{text-align:center}
+#pdfConvertSection #settingsPanel{box-shadow:none}
+html[data-theme=dark] .destination button,html[data-theme=dark] #topTabBar button.text-primary{color:#ff8798!important}
+#advancedSettings>div{max-width:680px;margin:auto}
+#workQueue .file-item{min-width:0}
+html[data-theme=dark] [role=status]:is(.bg-green-50,.bg-red-50,.bg-amber-50,.bg-blue-50){background:#26262b!important}
+html[data-theme=dark] [role=status] :is(.text-green-800,.text-red-800,.text-amber-800,.text-blue-800){color:#fafafa!important}
+html[data-theme=dark] #selectInputBtn{color:#ffc3ca!important}

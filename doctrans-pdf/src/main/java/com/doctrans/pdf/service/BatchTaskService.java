@@ -1,5 +1,6 @@
 package com.doctrans.pdf.service;
 
+import com.doctrans.common.utils.DocTransPaths;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.doctrans.common.config.DocTransConfig;
@@ -855,7 +856,7 @@ public class BatchTaskService {
     private String defaultOutputDir() {
         String outputDir = DocTransConfig.getPdfOutputDir();
         if (StringUtils.isEmpty(outputDir)) {
-            outputDir = System.getProperty("user.home") + "/.pdfutil/output";
+            outputDir = DocTransPaths.root() + "/output";
         }
         return outputDir;
     }

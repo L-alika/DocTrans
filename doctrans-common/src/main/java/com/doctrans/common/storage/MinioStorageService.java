@@ -1,5 +1,6 @@
 package com.doctrans.common.storage;
 
+import com.doctrans.common.utils.DocTransPaths;
 import io.minio.*;
 import io.minio.http.Method;
 import org.slf4j.Logger;
@@ -33,7 +34,7 @@ public class MinioStorageService {
     private MinioProperties minioProperties;
 
     private MinioClient minioClient;
-    private final String localStorageBase = System.getProperty("user.home") + File.separator + ".pdfutil" + File.separator + "storage";
+    private final String localStorageBase = DocTransPaths.root() + File.separator + "storage";
 
     @PostConstruct
     public void init() {
@@ -83,7 +84,13 @@ public class MinioStorageService {
         validateBucketName(bucketName);
         String normalized = validateObjectName(objectName);
         try {
-            File bucketDir = new File(localStorageBase, bucketName).getCanonicalFile();
+            // Keep remote bucket names and saved object references compatible.
+            String directory = System.getProperty("doctrans.data.root") == null ? bucketName
+                    : bucketName.replaceFirst("^pdfutil-(raw|preview|thumb)$", "doctrans-$1");
+            File bucketDir = new File(localStorageBase, directory).getCanonicalFile();
+            if (!new File(localStorageBase).getCanonicalFile().equals(bucketDir.getParentFile())) {
+                throw new IllegalArgumentException("非法存储目录");
+            }
             File target = new File(bucketDir, normalized.replace('/', File.separatorChar)).getCanonicalFile();
             String bucketPath = bucketDir.getPath();
             if (!target.getPath().equals(bucketPath)

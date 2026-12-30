@@ -1,5 +1,6 @@
 package com.doctrans.pdf.controller;
 
+import com.doctrans.common.utils.DocTransPaths;
 import com.doctrans.common.annotation.Log;
 import com.doctrans.common.config.DocTransConfig;
 import com.doctrans.common.core.controller.BaseController;
@@ -776,7 +777,7 @@ public class DesktopApiController extends BaseController {
     private String getFileUploadDir() {
         String uploadDir = DocTransConfig.getPdfUploadDir();
         if (StringUtils.isEmpty(uploadDir)) {
-            uploadDir = System.getProperty("user.home") + "/.pdfutil/upload";
+            uploadDir = DocTransPaths.root() + "/upload";
         }
         File dir = new File(uploadDir);
         if (!dir.exists()) {
@@ -788,7 +789,7 @@ public class DesktopApiController extends BaseController {
     private String getOutputDir() {
         String outputDir = DocTransConfig.getPdfOutputDir();
         if (StringUtils.isEmpty(outputDir)) {
-            outputDir = System.getProperty("user.home") + "/.pdfutil/output";
+            outputDir = DocTransPaths.root() + "/output";
         }
         File dir = new File(outputDir);
         if (!dir.exists()) {
@@ -2910,22 +2911,22 @@ public class DesktopApiController extends BaseController {
             List<String> logLines = new ArrayList<>();
 
             // 主日志文件路径（与 logback-desktop.xml 配置保持一致）
-            // 主日志文件路径（优先检查 logback 配置的 pdfutil.log，兼顾 java.log）
-            String logFilePath = System.getProperty("user.home") + "/.pdfutil/logs/pdfutil.log";
+            // 主日志文件路径（优先检查 logback 配置的 doctrans.log，兼顾 java.log）
+            String logFilePath = DocTransPaths.root() + "/logs/doctrans.log";
             File logFile = new File(logFilePath);
             if (!logFile.exists()) {
-                logFile = new File(System.getProperty("user.home") + "/.pdfutil/logs/java.log");
+                logFile = new File(DocTransPaths.root() + "/logs/java.log");
             }
 
             // 确保日志目录存在
-            File logDir = new File(System.getProperty("user.home") + "/.pdfutil/logs");
+            File logDir = new File(DocTransPaths.root() + "/logs");
             if (!logDir.exists()) {
                 logDir.mkdirs();
             }
 
             // 如果主日志文件不存在，尝试查找其他可能的日志文件
             if (!logFile.exists()) {
-                File logsDir = new File(System.getProperty("user.home") + "/.pdfutil/logs");
+                File logsDir = new File(DocTransPaths.root() + "/logs");
                 if (logsDir.exists() && logsDir.isDirectory()) {
                     File[] logFiles = logsDir.listFiles((dir, name) ->
                         name.endsWith(".log")

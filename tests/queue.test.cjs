@@ -21,6 +21,8 @@ function harness() {
         showNotification:noop, showErrorReport:noop, clearErrorReport:noop,
         updateRule6Availability:noop, hideConvertingOverlay:noop
     });
+    vm.runInContext(require('node:fs').readFileSync(__dirname + '/../electron-app/src/conversion-client.js','utf8'), c);
+    c.conversionClient = c.createConversionClient('', (...args) => c.fetch(...args));
     for (const name of ['startConvertBtn','cancelConvertBtn','statusText','inputPath','outputPath',
         'emptyState','fileList','fileCount','clearAllBtn']) c[name] = element(name);
     c.outputPath.value = 'D:/out';
@@ -110,4 +112,30 @@ test('default path enables conversion and presets isolate professional settings'
     c.selectPreset('quick');
     assert.equal(c.getSelectedOutputMode(),'single');
     assert.equal(c.selectedFolderRule(),'5');
+});
+
+test('desktop adapter keeps cancellation and status requests scoped to the batch', async () => {
+    const c = harness();
+    const calls = [];
+    c.fetch = async (url, opts) => { calls.push({url, opts}); return response([]); };
+    await c.conversionClient.cancelRecords([0, 9]);
+    await c.conversionClient.directoryStatus('a/b');
+    await c.conversionClient.cancelDirectory();
+    await c.conversionClient.statuses([0, 9]);
+    assert.deepEqual(calls.map(c => c.url), [
+        '/api/pdf/cancel-records?ids=0%2C9', '/api/pdf/directory-status/a%2Fb',
+        '/api/pdf/cancel-convert', '/api/pdf/record-statuses'
+    ]);
+    assert.equal(calls[0].opts.method, 'POST');
+    assert.equal(calls[3].opts.body, '[0,9]');
+});
+
+test('Studio ships three original illustrations and the live conversion adapter', () => {
+    assert.equal((html.match(/class="art"/g)||[]).length, 3);
+    assert.match(html, /src="\.\/conversion-client.js"/);
+    for (const id of ['topTabPdf','workQueue','fileInput','startConvertBtn','modeChoices','settingsPanel']) {
+        assert.equal(html.split('id="'+id+'"').length,2,id);
+    }
+    const loading = require('node:fs').readFileSync(__dirname + '/../electron-app/src/loading.html', 'utf8');
+    assert.doesNotMatch(loading,/版本\s*\d+\./);
 });

@@ -23,18 +23,20 @@ const installDir = isDev ? __dirname : path.dirname(process.execPath);
 const runtimeDir = path.join(installDir, 'runtime');
 const dataRoot = path.join(installDir, 'data');
 
+const desktop = require('./src/desktop-runtime.cjs');
+let sessionTemp;
 if (!isDev) {
-    // Electron 自身的缓存/配置也收进安装目录，必须在单实例锁与窗口创建之前设置
     try {
-        fs.mkdirSync(path.join(dataRoot, 'electron'), { recursive: true });
-        fs.mkdirSync(path.join(dataRoot, 'logs'), { recursive: true });
-        fs.mkdirSync(path.join(dataRoot, 'temp'), { recursive: true });
-        app.setPath('temp', path.join(dataRoot, 'temp'));
-        app.setPath('sessionData', path.join(dataRoot, 'electron'));
-        app.setPath('userData', path.join(dataRoot, 'electron'));
+        desktop.prepareData(dataRoot);
+        sessionTemp = desktop.newSession(dataRoot);
+        app.setPath('temp', sessionTemp);
+        app.setPath('appData', path.join(dataRoot, 'cache', 'appdata'));
+        app.setPath('sessionData', path.join(dataRoot, 'cache', 'electron'));
+        app.setPath('userData', path.join(dataRoot, 'cache', 'electron'));
         app.setPath('logs', path.join(dataRoot, 'logs'));
     } catch (e) {
-        console.error(`设置便携数据目录失败: ${e.message}`);
+        dialog.showErrorBox('无法准备档通数据目录', e.message);
+        app.exit(1);
     }
 }
 
@@ -55,6 +57,7 @@ if (!gotTheLock) {
     console.log('应用已在运行，退出当前实例');
     app.quit();
 } else {
+    if (!isDev) desktop.cleanSessions(dataRoot, sessionTemp).catch(console.warn);
     // 当第二个实例启动时，聚焦到已有窗口
     app.on('second-instance', (event, commandLine, workingDirectory) => {
         console.log('检测到第二个实例，聚焦到已有窗口');
@@ -326,10 +329,10 @@ function createLicenseWindow() {
 
     licenseWindow = new BrowserWindow({
         icon: windowIcon,
-        width: 600,
-        height: 700,
-        resizable: false,
-        maximizable: false,
+        width: 500,
+        height: 590,
+        resizable: true,
+        maximizable: true,
         minimizable: true,
         title: `设备授权 - ${APP_DISPLAY_NAME}`,
         webPreferences: {
@@ -441,6 +444,7 @@ function findJavaExe() {
 
 // 启动Java后端
 async function startJavaBackend() {
+    if (!isDev && process.platform === 'win32') desktop.checkRuntime(installDir);
     await checkPort(SERVER_PORT);
     const jarPath = getJarPath();
     const modelsPath = path.join(getResourcePath(), 'models');
@@ -501,25 +505,21 @@ async function startJavaBackend() {
     javaArgs.push('-jar', jarPath, `--server.address=${host}`, `--server.port=${SERVER_PORT}`,
         '--spring.profiles.active=desktop', `--pdfutil.pdf.pythonPath=${pythonPath}`);
 
-    // 打包模式：后端数据全部落在安装目录 data\ 下，不写用户主目录 ~/.pdfutil。
-    // 显式覆盖 application.yml 的 dataDir/uploadDir/outputDir/profile/日志路径；
-    // 后端少数硬编码 user.home/.pdfutil 的位置（授权、本地存储）靠 -Duser.home
-    // 一并收进 data\.pdfutil，安装器已把旧授权迁移到那里。
     const libreOfficeExe = path.join(runtimeDir, 'libreoffice', 'program', 'soffice.exe');
     if (!isDev) {
-        for (const sub of ['data', 'upload', 'output', 'logs', 'temp', 'config', 'electron', 'appdata']) {
-            try { fs.mkdirSync(path.join(dataRoot, sub), { recursive: true }); } catch (e) { /* 安装器已建，失败由后端报错 */ }
-        }
         javaArgs.unshift(
+            `-Ddoctrans.data.root=${dataRoot}`,
+            `-Ddoctrans.logs=${path.join(dataRoot, 'logs')}`,
             `-Duser.home=${dataRoot}`,
-            `-Djava.io.tmpdir=${path.join(dataRoot, 'temp')}`
+            `-Djava.io.tmpdir=${sessionTemp}`
         );
         javaArgs.push(
+            '--spring.application.name=doctrans-desktop',
             `--pdfutil.profile=${path.join(dataRoot, 'upload')}`,
-            `--pdfutil.pdf.dataDir=${path.join(dataRoot, 'data')}`,
+            `--pdfutil.pdf.dataDir=${path.join(dataRoot, 'database')}`,
             `--pdfutil.pdf.uploadDir=${path.join(dataRoot, 'upload')}`,
             `--pdfutil.pdf.outputDir=${path.join(dataRoot, 'output')}`,
-            `--logging.file.name=${path.join(dataRoot, 'logs', 'pdfutil.log')}`,
+            `--logging.file.name=${path.join(dataRoot, 'logs', 'doctrans.log')}`,
             `--pdfutil.pdf.libreofficePath=${libreOfficeExe}`
         );
         log(`便携数据目录: ${dataRoot}`);
@@ -596,10 +596,10 @@ async function startJavaBackend() {
             'PDF_OUTPUT_DIR': path.join(dataRoot, 'output'),
             'HOME': dataRoot,
             'USERPROFILE': dataRoot,
-            'APPDATA': path.join(dataRoot, 'appdata'),
-            'LOCALAPPDATA': path.join(dataRoot, 'appdata'),
-            'TEMP': path.join(dataRoot, 'temp'),
-            'TMP': path.join(dataRoot, 'temp'),
+            'APPDATA': path.join(dataRoot, 'cache', 'appdata'),
+            'LOCALAPPDATA': path.join(dataRoot, 'cache', 'appdata'),
+            'TEMP': sessionTemp,
+            'TMP': sessionTemp,
         } : {}),
     };
 
@@ -638,7 +638,7 @@ async function startJavaBackend() {
     child.on('error', error => log('Java 进程错误 ' + error.message));
     child.on('exit', (code, signal) => {
         log(`Java 进程退出 code=${code}, signal=${signal}`);
-        if (ready && !isQuitting && code !== 0) {
+        if (child === javaProcess && ready && !isQuitting && code !== 0) {
             dialog.showErrorBox('后端服务异常退出', `退出码 ${code}，日志见 ${logFilePath}`);
         }
     });
@@ -654,13 +654,13 @@ function createLoginWindow() {
 
     loginWindow = new BrowserWindow({
         icon: windowIcon,
-        width: 520,
-        height: 750,
-        minWidth: 480,
-        minHeight: 700,
+        width: 460,
+        height: 520,
+        minWidth: 320,
+        minHeight: 360,
         title: `登录 - ${APP_DISPLAY_NAME}`,
-        resizable: false,
-        maximizable: false,
+        resizable: true,
+        maximizable: true,
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
@@ -735,7 +735,7 @@ async function handleLogin(event, credentials) {
                     contextIsolation: true
                 }
             });
-            loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
+            loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'), { query: { version: app.getVersion() } });
 
             if (loginWindow) {
                 loginWindow.close();
@@ -890,40 +890,21 @@ function updateFullscreenMenuLabel(isFullScreen) {
 
 // 停止Java后端
 function stopJavaBackend() {
-    if (javaProcess) {
-        console.log('正在停止Java后端...');
-        isQuitting = true;
-
-        const pid = javaProcess.pid;
-        const proc = javaProcess;
-        javaProcess = null;
-
-        if (process.platform === 'win32') {
-            // 先尝试正常关闭进程，给Spring Boot资源清理机会
-            try {
-                proc.kill('SIGTERM');
-            } catch (e) {}
-
-            // 延迟1.5秒后如果还在运行，再强制终止。必须确认原进程仍存活：
-            // 已正常退出时 pid 可能被系统复用，无条件 taskkill 会误杀无关进程树。
-            setTimeout(() => {
-                try {
-                    if (pid && proc.exitCode === null && proc.signalCode === null) {
-                        spawn('taskkill', ['/pid', String(pid), '/f', '/t']);
-                    }
-                } catch (e) {}
-            }, 1500);
-        } else {
-            proc.kill('SIGTERM');
-            setTimeout(() => {
-                try {
-                    if (proc.exitCode === null && proc.signalCode === null) {
-                        proc.kill('SIGKILL');
-                    }
-                } catch (e) {}
-            }, 1500);
+    const proc = javaProcess;
+    if (!proc || !proc.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+    javaProcess = null;
+    // Electron 退出后定时器不会继续执行。仅终止本实例启动的后端及子进程。
+    if (process.platform === 'win32') {
+        try {
+            const taskkill = path.join(process.env.SystemRoot, 'System32', 'taskkill.exe');
+            require('child_process').execFileSync(taskkill, ['/PID', String(proc.pid), '/T', '/F'],
+                { windowsHide: true, timeout: 4000, stdio: 'ignore' });
+            return;
+        } catch (error) {
+            log('清理后端进程树失败 ' + error.message);
         }
     }
+    proc.kill('SIGTERM');
 }
 
 // 扫描目录中的图片文件
@@ -1110,12 +1091,12 @@ ipcMain.handle('set-user-data', (event, data) => {
 ipcMain.on('logout', () => {
     log('用户退出登录');
     isLoggedIn = false;
+    createLoginWindow();
     if (mainWindow) {
         mainWindow.close();
         mainWindow = null;
     }
     stopJavaBackend();
-    createLoginWindow();
 });
 
 ipcMain.handle('select-input-dir', async () => {
@@ -1287,7 +1268,7 @@ app.whenReady().then(async () => {
             }
         });
 
-        loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
+        loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'), { query: { version: app.getVersion() } });
 
         isLicensed = await startJavaBackend();
         if (isLicensed) {
@@ -1317,6 +1298,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+    isQuitting = true;
     stopJavaBackend();
 });
 

@@ -28,8 +28,7 @@ Page custom ShowLocation LeaveLocation
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\DocTrans.exe"
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "请先退出档通。卸载只删除随程序安装的文件，保留 data 文件夹中的授权、设置、记录和转换结果。"
-!insertmacro MUI_UNPAGE_CONFIRM
+UninstPage custom un.ShowOptions un.ConfirmOptions
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "SimpChinese"
@@ -251,7 +250,7 @@ FunctionEnd
     IfFileExists "$R2\*.*" 0 copyLegacyDone
       CreateDirectory "$R3"
       CopyFiles /SILENT "$R2\*.*" "$R3"
-      Push "  [迁移] $R2 -> $R3"
+      Push "  [迁移] 已将旧版资料迁移到 $R3"
       Call DocTransLog
       StrCpy $Migrated "1"
     copyLegacyDone:
@@ -267,7 +266,7 @@ FunctionEnd
     Call DocTransLog
     ; 旧版后端数据在 %USERPROFILE%\.pdfutil 下（不是 %APPDATA%）
     Push "$PROFILE\.pdfutil\data"
-    Push "$DataDir\data"
+    Push "$DataDir\database"
     Call DocTransCopyLegacyDir
     Push "$PROFILE\.pdfutil\upload"
     Push "$DataDir\upload"
@@ -278,12 +277,12 @@ FunctionEnd
     Push "$PROFILE\.pdfutil\logs"
     Push "$DataDir\logs"
     Call DocTransCopyLegacyDir
-    ; 授权与本地存储：后端按 user.home\.pdfutil 查找，main.js 已把 user.home 指向 data 目录。
+    ; 授权与本地存储：统一放入安装目录下的独立子目录。
     Push "$PROFILE\.pdfutil\license"
-    Push "$DataDir\.pdfutil\license"
+    Push "$DataDir\license"
     Call DocTransCopyLegacyDir
     Push "$PROFILE\.pdfutil\storage"
-    Push "$DataDir\.pdfutil\storage"
+    Push "$DataDir\storage"
     Call DocTransCopyLegacyDir
     ; 旧版 Electron 配置（登录口令哈希等）：先旧后新，新版目录优先
     Push "$APPDATA\pdfutil-desktop\config"
@@ -294,7 +293,7 @@ FunctionEnd
     Call DocTransCopyLegacyDir
     ; 旧 %APPDATA%\pdfutil 只有 paths.ini，不迁移，在 data\paths.ini 重新生成
     IfFileExists "$APPDATA\pdfutil\paths.ini" 0 migrateDone
-      Push "  [提示] 旧 $APPDATA\pdfutil\paths.ini 不再使用，新路径配置在 $DataDir\paths.ini"
+      Push "  [提示] 旧路径配置不再使用，新路径配置在 $DataDir\paths.ini"
       Call DocTransLog
     migrateDone:
   FunctionEnd
@@ -302,19 +301,19 @@ FunctionEnd
   Function DocTransWritePathsIni
     Push "写入数据目录与路径配置..."
     Call DocTransLog
-    CreateDirectory "$DataDir\data"
+    CreateDirectory "$DataDir\database"
     CreateDirectory "$DataDir\upload"
     CreateDirectory "$DataDir\output"
     CreateDirectory "$DataDir\logs"
     CreateDirectory "$DataDir\temp"
     CreateDirectory "$DataDir\config"
-    CreateDirectory "$DataDir\electron"
+    CreateDirectory "$DataDir\cache\electron"
     FileOpen $0 "$DataDir\paths.ini" w
     FileWrite $0 "[Paths]$\r$\n"
     FileWrite $0 "InstallDir=$INSTDIR$\r$\n"
     FileWrite $0 "RuntimeDir=$RuntimeDir$\r$\n"
     FileWrite $0 "DataDir=$DataDir$\r$\n"
-    FileWrite $0 "DataPath=$DataDir\data$\r$\n"
+    FileWrite $0 "DataPath=$DataDir\database$\r$\n"
     FileWrite $0 "UploadDir=$DataDir\upload$\r$\n"
     FileWrite $0 "OutputDir=$DataDir\output$\r$\n"
     FileWrite $0 "LogsDir=$DataDir\logs$\r$\n"
@@ -374,6 +373,100 @@ Section "安装"
   registered:
 SectionEnd
 
+Var RemoveData
+Var DataCheck
+
+Function un.ShowOptions
+  !insertmacro MUI_HEADER_TEXT "卸载档通" "请先退出程序。默认保留全部用户数据。"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 4u 100% 38u "将卸载 $INSTDIR 中的档通程序。保留数据后，重新安装到相同目录可继续使用。"
+  Pop $0
+  ${NSD_CreateCheckbox} 0 52u 100% 24u "同时删除授权、设置、历史记录、上传文件和默认转换结果"
+  Pop $DataCheck
+  ${NSD_CreateLabel} 0 84u 100% 40u "数据位置：$INSTDIR\data$\r$\n自选的外部输出目录不受影响。"
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function un.ConfirmOptions
+  ${NSD_GetState} $DataCheck $RemoveData
+  ${If} $RemoveData == ${BST_CHECKED}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "将永久删除 $INSTDIR\data 中的档通数据，包括默认输出文件。确认已经备份并继续？" IDYES +2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Each call consumes one path. Never follow reparse points or truncate long paths.
+Function un.RemoveOwned
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  System::Call 'kernel32::GetFileAttributesW(w r0)i.r3'
+  IntOp $1 $3 & 0x400
+  StrCmp $1 0 0 done
+  IntOp $1 $3 & 0x10
+  StrCmp $1 0 0 folder
+  Delete "$0"
+  Goto done
+folder:
+  StrLen $3 $0
+  IntCmp $3 740 done 0 done
+  FindFirst $1 $2 "$0\*"
+loop:
+  StrCmp $2 "" close
+  StrCmp $2 "." next
+  StrCmp $2 ".." next
+  Push "$0\$2"
+  Call un.RemoveOwned
+next:
+  FindNext $1 $2
+  Goto loop
+close:
+  FindClose $1
+  RMDir "$0"
+done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function un.ClearData
+  IfSilent done
+  StrCmp $RemoveData 1 0 done
+  IfFileExists "$INSTDIR\data\paths.ini" 0 done
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\data")i.r0'
+  IntOp $0 $0 & 0x400
+  StrCmp $0 0 0 done
+  !macro removeOwned name
+    Push "$INSTDIR\data\${name}"
+    Call un.RemoveOwned
+  !macroend
+  !insertmacro removeOwned "license"
+  !insertmacro removeOwned "config"
+  !insertmacro removeOwned "database"
+  !insertmacro removeOwned "storage"
+  !insertmacro removeOwned "cache"
+  !insertmacro removeOwned "logs"
+  !insertmacro removeOwned "temp"
+  !insertmacro removeOwned "upload"
+  !insertmacro removeOwned "output"
+  !insertmacro removeOwned "data"
+  !insertmacro removeOwned "electron"
+  !insertmacro removeOwned "appdata"
+  !insertmacro removeOwned ".pdfutil"
+  Delete "$INSTDIR\data\paths.ini"
+  RMDir "$INSTDIR\data"
+  IfFileExists "$INSTDIR\data\*.*" 0 done
+  MessageBox MB_OK "有文件未删除，请检查 $INSTDIR\data。"
+done:
+FunctionEnd
+
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext current
@@ -392,6 +485,7 @@ Section "Uninstall"
   Delete "$DESKTOP\档通 DocTrans.lnk"
   Delete "$SMPROGRAMS\档通 DocTrans.lnk"
   Delete "$INSTDIR\install-deps.log"
+  Call un.ClearData
   DeleteRegKey HKCU "${APPKEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

@@ -1,5 +1,6 @@
 package com.doctrans.pdf.service;
 
+import com.doctrans.common.utils.DocTransPaths;
 import com.doctrans.common.core.utils.DualLayerPdfConverter;
 import com.doctrans.common.core.utils.WordToPdfConverter;
 import com.doctrans.common.core.utils.ImageSizeUtil;
@@ -1070,14 +1071,7 @@ public class PdfConvertSimpleService {
 
             // 检测是否来自上传目录，如果是则只使用直接父目录名作为档号
             String normalizedSourcePath = new File(sourcePath).getCanonicalPath();
-            String os = System.getProperty("os.name", "").toLowerCase();
-            String uploadPathMarker;
-
-            if (os.contains("win")) {
-                uploadPathMarker = System.getProperty("user.home").replace("\\", "/") + "/.pdfutil/upload";
-            } else {
-                uploadPathMarker = System.getProperty("user.home") + "/.pdfutil/upload";
-            }
+            String uploadPathMarker = DocTransPaths.root() + "/upload";
 
             // 标准化路径进行比较
             String normalizedSourcePathForCompare = normalizedSourcePath.replace("\\", "/");

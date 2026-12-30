@@ -40,6 +40,7 @@ async function build(mode = 'release') {
         'runtime/libreoffice/program/soffice.exe']) {
         if (fs.statSync(path.join(payload, file)).size < 1024) throw new Error('Invalid payload: ' + file);
     }
+    require('../src/desktop-runtime.cjs').checkRuntime(payload);
     await require('./refresh-startup.cjs').embedKey();
     const stats = {files:0};
     const removal = manifest(payload, stats);

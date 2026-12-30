@@ -3,7 +3,7 @@
     <!-- 桌面版日志配置 - 只输出到控制台和用户目录 -->
 
     <!-- 日志存放路径 - 使用用户目录 -->
-    <property name="log.path" value="${user.home}/.pdfutil/logs" />
+    <property name="log.path" value="${doctrans.logs:-${user.home}/.pdfutil/logs}" />
 
     <!-- 日志输出格式 -->
     <property name="log.pattern" value="%d{HH:mm:ss.SSS} [%thread] %-5level %logger{20} - %msg%n" />
@@ -19,9 +19,9 @@
 
     <!-- 文件输出 -->
     <appender name="file" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>${log.path}/pdfutil.log</file>
+        <file>${log.path}/doctrans.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${log.path}/pdfutil.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <fileNamePattern>${log.path}/doctrans.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>7</maxHistory>
         </rollingPolicy>
         <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
