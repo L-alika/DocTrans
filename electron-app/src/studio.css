@@ -1,0 +1,109 @@
+/* DocTrans Studio 视觉层（2026-12-30 原型落地）
+   纯样式层：不改任何元素 id / 事件 / API 调用。
+   红白配色、点阵背景、弱化边框、成熟留白；支持深色模式。 */
+:root{
+  --st-red:#C8102E; --st-red-dark:#A50D26; --st-red-soft:#FFF1F2; --st-red-line:#F3C2C9;
+  --st-bg:#FBFAF9; --st-dot:#DDD8D4; --st-card:#FFFFFF; --st-ink:#1C1B1B;
+  --st-muted:#7A7472; --st-line:#E8E2DF; --st-chip:#F6F2F0;
+  --st-shadow:0 24px 60px rgba(60,20,25,.08),0 4px 16px rgba(60,20,25,.05);
+}
+html[data-theme="dark"]{
+  --st-red:#E8324A; --st-red-dark:#C8102E; --st-red-soft:rgba(200,16,46,.16);
+  --st-red-line:rgba(232,50,74,.45); --st-bg:#131314; --st-dot:#2B2B2E;
+  --st-card:#1E1E20; --st-ink:#F3F1F0; --st-muted:#A39C99; --st-line:#333133;
+  --st-chip:#292729; --st-shadow:0 24px 60px rgba(0,0,0,.45);
+  --ui-bg:#131314; --ui-line:#333133; --ui-ink:#F3F1F0; --ui-muted:#A39C99;
+  --ui-accent:#E8324A; --ui-accent-dark:#C8102E;
+}
+body{
+  background:var(--st-bg) !important; color:var(--st-ink);
+  background-image:radial-gradient(circle,var(--st-dot) 1.25px,transparent 1.35px) !important;
+  background-size:26px 26px !important;
+  transition:background-color .25s,color .25s;
+}
+header{
+  background:color-mix(in srgb,var(--st-card) 92%,transparent) !important;
+  border-bottom:1px solid var(--st-line) !important; box-shadow:none !important;
+}
+header h1{color:var(--st-ink) !important}
+#topTabBar{background:var(--st-card) !important;border-right:1px solid var(--st-line) !important}
+#topTabBar button{color:var(--st-muted) !important}
+#topTabBar button:hover{background:var(--st-chip) !important;color:var(--st-ink) !important}
+#topTabBar button.text-primary{background:var(--st-red-soft) !important;color:var(--st-red) !important}
+main .bg-surface{background:var(--st-card) !important;box-shadow:var(--st-shadow)}
+main .border-border{border-color:var(--st-line) !important}
+.bg-primary{background:var(--st-red) !important}
+.bg-primary:hover{background:var(--st-red-dark) !important}
+#logoutBtn,#themeToggleBtn{
+  padding:7px 12px;border:1px solid var(--st-line);border-radius:999px;
+  background:var(--st-card);color:var(--st-muted);font-size:14px;
+}
+#logoutBtn:hover,#themeToggleBtn:hover{border-color:var(--st-red-line);color:var(--st-red);background:var(--st-red-soft)}
+#userInfo{color:var(--st-muted) !important}
+
+/* 转换区：档案袋式大卡片，弱化红框 */
+.home-heading h2{color:var(--st-ink)}
+#modeLabel{background:var(--st-red-soft);color:var(--st-red)}
+#dropZone{
+  background:var(--st-card) !important;border:1.5px dashed var(--st-red-line) !important;
+  border-radius:24px;box-shadow:var(--st-shadow);padding:32px 20px;
+}
+#dropZone.drag-over,#dropZone:hover{border-color:var(--st-red) !important;background:var(--st-red-soft) !important}
+#dropZone h3{color:var(--st-ink)}
+#supportedFormatsTip,#modeHint{color:var(--st-muted)}
+.import-actions button{background:var(--st-card);border:1px solid var(--st-line);color:var(--st-ink);border-radius:12px}
+#import-actions button:hover,#selectInputBtn:hover{border-color:var(--st-red-line);color:var(--st-red)}
+#selectFilesBtn{color:#fff !important}
+.destination{background:var(--st-card);border:1px solid var(--st-line);border-radius:16px}
+.destination label{color:var(--st-ink)}
+#outputPath{color:var(--st-muted)}
+.destination button{color:var(--st-red)}
+
+/* 三档模式卡 */
+#settingsPanel{background:var(--st-card) !important;border-left:1px solid var(--st-line) !important}
+#modeSettings legend{color:var(--st-ink)}
+#modeChoices label{
+  border:1px solid var(--st-line);border-radius:18px;background:var(--st-card);
+  padding:18px 14px;transition:border-color .18s,background .18s,transform .18s;
+}
+#modeChoices label:hover{border-color:var(--st-red-line);transform:translateY(-1px)}
+#modeChoices label:has(:checked){
+  border-color:var(--st-red);background:var(--st-red-soft);
+  box-shadow:0 10px 24px rgba(200,16,46,.10);
+}
+#modeChoices b{color:var(--st-ink)}
+#modeChoices small{color:var(--st-muted)}
+#modeChoices .home-glyph{background:var(--st-chip);color:var(--st-muted);border-radius:12px}
+#modeChoices label:has(:checked) .home-glyph{background:var(--st-red);color:#fff}
+#advancedSettings{border-top:1px solid var(--st-line)}
+.convert-actions{background:var(--st-card);border-top:1px solid var(--st-line)}
+#startConvertBtn{border-radius:12px}
+#startConvertBtn:disabled{background:var(--st-chip) !important;color:var(--st-muted)}
+
+/* 任务队列 / 文件列表 */
+#pdfConvertSection .bg-slate-50{background:var(--st-chip) !important}
+.file-item:hover{background:var(--st-red-soft) !important}
+#overallProgressBar{background:linear-gradient(90deg,#E2575E,var(--st-red)) !important}
+thead th{background:var(--st-chip) !important;color:var(--st-muted) !important}
+tbody tr:hover{background:var(--st-chip) !important}
+
+/* 深色模式下 Tailwind 灰阶文字的兜底 */
+html[data-theme="dark"] .text-slate-900,html[data-theme="dark"] .text-slate-800,
+html[data-theme="dark"] .text-slate-700{color:var(--st-ink) !important}
+html[data-theme="dark"] .text-slate-600,html[data-theme="dark"] .text-slate-500,
+html[data-theme="dark"] .text-slate-400{color:var(--st-muted) !important}
+html[data-theme="dark"] .bg-white{background:var(--st-card) !important}
+html[data-theme="dark"] .bg-slate-50,html[data-theme="dark"] .bg-slate-100{background:var(--st-chip) !important}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{
+  background:var(--st-chip) !important;color:var(--st-ink) !important;border-color:var(--st-line) !important;
+}
+@media (prefers-reduced-motion:reduce){
+  #modeChoices label,body{transition:none}
+  #modeChoices label:hover{transform:none}
+}
+/* 深色模式：文件状态行浅色背景适配（Codex P2） */
+html[data-theme="dark"] .bg-red-50{background:rgba(200,16,46,.16) !important}
+html[data-theme="dark"] .bg-green-50{background:rgba(30,158,90,.16) !important}
+html[data-theme="dark"] .bg-orange-50,html[data-theme="dark"] .bg-amber-50{background:rgba(217,138,0,.16) !important}
+html[data-theme="dark"] .bg-blue-50{background:rgba(59,130,246,.16) !important}
+html[data-theme="dark"] .bg-yellow-50{background:rgba(234,179,8,.14) !important}
