@@ -719,11 +719,6 @@ async function handleLogin(event, credentials) {
         event.sender.send('login-success', currentUser);
 
         setTimeout(async () => {
-            if (loginWindow) {
-                loginWindow.close();
-                loginWindow = null;
-            }
-
             const loadingWindow = new BrowserWindow({
                 icon: windowIcon,
                 width: 500,
@@ -736,6 +731,11 @@ async function handleLogin(event, credentials) {
                 }
             });
             loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
+
+            if (loginWindow) {
+                loginWindow.close();
+                loginWindow = null;
+            }
 
             try {
                 // 检查Java后端是否已运行，如未运行则启动
@@ -1246,14 +1246,13 @@ ipcMain.on('license-validated', async () => {
     log('授权验证成功');
     isLicensed = true;
 
+    createLoginWindow();
     // 关闭授权窗口
     if (licenseWindow) {
         licenseWindow.close();
         licenseWindow = null;
     }
 
-    // 显示登录窗口
-    createLoginWindow();
 });
 
 ipcMain.on('exit-app', () => {
@@ -1286,17 +1285,14 @@ app.whenReady().then(async () => {
         loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
 
         isLicensed = await startJavaBackend();
-        const licensed = isLicensed;
-        loadingWindow.close();
-
-        if (licensed) {
+        if (isLicensed) {
             log('设备已授权，显示登录窗口');
             createLoginWindow();
         } else {
             log('设备未授权，显示授权窗口');
             createLicenseWindow();
         }
-
+        loadingWindow.close();
     } catch (err) {
         log(`启动失败: ${err.message}`);
         const result = await dialog.showMessageBox({
