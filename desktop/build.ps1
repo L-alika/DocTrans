@@ -5,7 +5,7 @@ try {
     if ((go env GOOS) -ne 'windows' -or (go env GOARCH) -ne 'amd64') {
         throw 'Use a Windows x64 Go toolchain.'
     }
-    if ($CleanInstall -or !(Test-Path ../frontend/node_modules/.bin/vite.cmd)) {
+    if ($CleanInstall -or !(Test-Path ../frontend/node_modules/pdfjs-dist/build/pdf.worker.min.mjs) -or !(Test-Path ../frontend/node_modules/.bin/vite.cmd)) {
         npm.cmd --prefix ../frontend ci --no-audit --no-fund
         if ($LASTEXITCODE) { throw 'npm ci failed' }
     }

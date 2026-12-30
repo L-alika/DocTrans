@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -70,6 +71,17 @@ func (a *App) Convert(id int, op string) (core.Result, error) {
 	}
 	return core.Convert(items, op, dir, func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) })
 }
+func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Result, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.Result{}, errors.New("请等待当前操作完成")
+	}
+	defer a.busy.Store(false)
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将新建文件夹保存 pages.pdf", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.Result{}, err
+	}
+	return a.queue.Export(id, version, edits, dir)
+}
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -86,7 +98,7 @@ func main() {
 	a := &App{dir: dir, queue: core.NewQueue(), scan: &core.Scanner{DataDir: dir}}
 	err = wails.Run(&options.App{
 		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
-		AssetServer:        &assetserver.Options{Assets: assets},
+		AssetServer:        &assetserver.Options{Assets: assets, Handler: http.HandlerFunc(a.queue.Preview)},
 		Windows:            &windows.Options{WebviewUserDataPath: filepath.Join(dir, "webview")},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9a6689ca-82a7-4b36-ba4f-9f859c0a56c0"},
 		DragAndDrop:        &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
