@@ -118,16 +118,7 @@ function magicOk(filePath, magic) {
 function valid(file, artifact, cached = true) {
   if (!fileOk(file, artifact.minBytes) || !magicOk(file, artifact.magic)) return false;
   if (!artifact.sha256) return true;
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
-  const fd = fs.openSync(file, 'r');
-  try {
-    let n;
-    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, n));
-  } finally {
-    fs.closeSync(fd);
-  }
-  const digest = hash.digest('hex');
+  const digest = sha256(file);
   return digest === artifact.sha256 || (cached && digest === artifact.legacySha256);
 }
 
@@ -164,18 +155,45 @@ async function fetchArtifact(artifact, force, run = spawnSync, wait = delay, dir
   }
 }
 
-function find7z() {
-  const candidates = [
-    'C:\\Program Files\\7-Zip\\7z.exe',
-    'C:\\Program Files (x86)\\7-Zip\\7z.exe',
-    '7z',
-    '7za',
-  ];
-  for (const candidate of candidates) {
-    const probe = spawnSync(candidate, ['--help'], { encoding: 'utf8' });
-    if (!probe.error && probe.status !== null) return candidate;
+const SEVEN_ZIP = {
+  file: '7z2606-x64.msi',
+  label: '7-Zip 26.06 构建工具（仅提取，不安装）',
+  url: 'https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi',
+  mirrors: ['https://www.7-zip.org/a/7z2606-x64.msi'],
+  sha256: '6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f',
+  magic: 'msi',
+  minBytes: 2003456,
+};
+
+async function ensure7z(dir = EMBEDDED_DIR, run = spawnSync, fetch = fetchArtifact) {
+  const cache = path.join(dir, 'tools', '7zip-26.06');
+  const local = path.join(cache, '7z.exe');
+  function supportsNsis(exe) {
+    const result = run(exe, ['i'], {encoding: 'utf8'});
+    return result.status === 0 && /\bNSIS\b/i.test(result.stdout);
   }
-  return null;
+  if (fs.existsSync(local) && supportsNsis(local)) return local;
+  for (const exe of ['C:\\Program Files\\7-Zip\\7z.exe', 'C:\\Program Files (x86)\\7-Zip\\7z.exe', '7z', '7za']) {
+    if (supportsNsis(exe)) return exe;
+  }
+  await fetch(SEVEN_ZIP, false, run, delay, dir);
+  const temp = fs.mkdtempSync(path.join(dir, 'extract-7zip-'));
+  try {
+    // Administrative image only. Never register the MSI on this machine.
+    const result = run('msiexec.exe', ['/a', path.join(dir, SEVEN_ZIP.file), 'TARGETDIR=' + temp, '/qn', '/norestart']);
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error('7-Zip 便携提取失败，msiexec 错误码 ' + result.status);
+    const binary = fs.readdirSync(temp, {recursive:true}).find(name => path.basename(name).toLowerCase() === '7z.exe');
+    if (!binary) throw new Error('7-Zip 工具包中未找到 7z.exe');
+    fs.mkdirSync(cache, {recursive:true});
+    for (const name of ['7z.dll', '7z.exe']) {
+      fs.copyFileSync(path.join(temp, path.dirname(binary), name), path.join(cache, name));
+    }
+    if (!supportsNsis(local)) throw new Error('缓存的 7-Zip 无法读取 NSIS 文件');
+    return local;
+  } finally {
+    fs.rmSync(temp, {recursive:true, force:true});
+  }
 }
 
 // 把 Ghostscript 官方 NSIS 安装器在构建机解压成便携目录树。
@@ -188,17 +206,7 @@ async function fetchGhostscriptPortable(force) {
   if (force || !fileOk(installerPath, GS_INSTALLER.minBytes) || !magicOk(installerPath, 'exe')) {
     await fetchArtifact(GS_INSTALLER, force);
   }
-  const sevenZip = find7z();
-  if (!sevenZip) {
-    throw new Error(
-      '构建机未找到 7-Zip，无法把 Ghostscript 安装器解压为便携目录。\n' +
-      '  Ghostscript 官方安装器禁用静默安装，不能在用户机上运行它。\n' +
-      '  请二选一后重跑本脚本：\n' +
-      '  1) 在构建机安装 7-Zip（https://www.7-zip.org/），或\n' +
-      `  2) 手动用 7-Zip 把 embedded\\${GS_INSTALLER.file} 解压到 embedded\\ghostscript-portable\\，` +
-      '确保存在 ghostscript-portable\\bin\\gswin64c.exe，并删除解压出的 $PLUGINSDIR 与 Uninstall.exe。'
-    );
-  }
+  const sevenZip = await ensure7z();
   console.log(`[解压] 用 ${sevenZip} 解压 Ghostscript 为便携目录树...`);
   fs.rmSync(GS_PORTABLE_DIR, { recursive: true, force: true });
   fs.mkdirSync(GS_PORTABLE_DIR, { recursive: true });
@@ -208,6 +216,7 @@ async function fetchGhostscriptPortable(force) {
     { encoding: 'utf8' }
   );
   if (result.error || result.status !== 0 || !fileOk(GS_MARKER, 1024)) {
+    fs.rmSync(GS_PORTABLE_DIR, {recursive:true, force:true});
     throw new Error(
       `Ghostscript 解压失败（7-Zip 退出码 ${result.status}）。` +
       '请确认 embedded\\03_gs10060w64.exe 是官方完整安装器，或手动解压到 embedded\\ghostscript-portable\\。'
@@ -217,9 +226,78 @@ async function fetchGhostscriptPortable(force) {
   for (const junk of ['$PLUGINSDIR', 'Uninstall.exe', 'uninst.exe']) {
     fs.rmSync(path.join(GS_PORTABLE_DIR, junk), { recursive: true, force: true });
   }
-  // 便携树就绪后删掉安装器 exe，避免打进安装包白占体积。
-  try { fs.unlinkSync(installerPath); } catch (e) { /* 忽略 */ }
   console.log('[完成] ghostscript-portable/ 便携目录树就绪');
+}
+
+const MODEL_FILES = ['ch_PP-OCRv6_medium_det_infer.onnx', 'ch_PP-OCRv6_medium_rec_infer.onnx',
+  'ch_ppocr_mobile_v2.0_cls_infer.onnx', 'ppocr_keys_v6.txt'];
+const FONT_FILES = ['Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'MaterialSymbolsOutlined.ttf'];
+
+function sha256(file) {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, 'r');
+  try {
+    let n;
+    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+// Read committed blobs even when the working index is missing entries. Never reset the index.
+function restoreAssets(root = path.resolve(APP_DIR, '..')) {
+  function git(...args) {
+    const r = spawnSync('git', args, {cwd:root, encoding:'utf8'});
+    if (r.status !== 0) throw new Error(r.error?.message || r.stderr);
+    return r.stdout;
+  }
+  if (!fs.existsSync(path.join(root, '.git'))) return;
+  const ref = git('rev-parse', 'HEAD').trim();
+  const wheels = git('ls-tree', '-r', '--name-only', ref, '--', 'electron-app/deploy-package')
+    .split(/\r?\n/).filter(f => f.endsWith('.whl'));
+  const pending = [];
+  for (const name of [...wheels, ...MODEL_FILES.map(n => 'models/rapidocr/' + n),
+    ...FONT_FILES.map(n => 'electron-app/src/assets/fonts/' + n)]) {
+    const dest = path.join(root, name);
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 0) {
+      if (fs.statSync(dest).size > 1024 || !fs.readFileSync(dest,'utf8').startsWith('version https://git-lfs.github.com/spec/v1')) continue;
+    }
+    const blob = git('show', ref + ':' + name);
+    const match = blob.match(/^version https:\/\/git-lfs.github.com\/spec\/v1\noid sha256:([a-f0-9]{64})\nsize (\d+)\n?$/);
+    if (!match && !name.endsWith('.txt')) throw new Error('无法识别 Git LFS 记录 ' + name);
+    pending.push({name, dest, blob, match});
+  }
+  if (!pending.length) return;
+  const files = pending.filter(item => item.match).map(item => item.name);
+  if (files.length) {
+    console.log('[恢复] 从 Git LFS 缓存或远端提取 ' + files.length + ' 个文件');
+    const result = spawnSync('git', ['lfs','fetch','--include=' + files.join(','),'--exclude=', 'origin', ref],
+      {cwd:root, stdio:'inherit'});
+    if (result.status !== 0) console.warn('批量获取未完成，将逐个从缓存或 Git LFS 恢复');
+  }
+  for (const {name,dest,blob,match} of pending) {
+    fs.mkdirSync(path.dirname(dest), {recursive:true});
+    const temp = dest + '.' + process.pid + '.tmp';
+    try {
+      if (match) {
+        const fd = fs.openSync(temp,'wx');
+        try {
+          const result = spawnSync('git', ['lfs','smudge','--',name], {
+            cwd:root, input:blob, stdio:['pipe',fd,'inherit'],
+            env:{...process.env, GIT_LFS_SKIP_SMUDGE:'0'}
+          });
+          if (result.status !== 0) throw new Error('Git LFS 无法恢复 ' + name);
+        } finally { fs.closeSync(fd); }
+        if (fs.statSync(temp).size !== Number(match[2]) || sha256(temp) !== match[1]) {
+          throw new Error('Git LFS 文件大小或 SHA-256 不匹配 ' + name);
+        }
+      } else fs.writeFileSync(temp,blob,{flag:'wx'});
+      fs.renameSync(temp,dest);
+    } finally { fs.rmSync(temp,{force:true}); }
+  }
+  console.log('[完成] 已恢复 ' + pending.length + ' 个构建资源');
 }
 
 function checkWheels(problems) {
@@ -265,11 +343,10 @@ function collectProblems() {
   }
   checkWheels(problems);
   const models = path.join(APP_DIR, '..', 'models', 'rapidocr');
-  for (const name of ['ch_PP-OCRv6_medium_det_infer.onnx', 'ch_PP-OCRv6_medium_rec_infer.onnx',
-    'ch_ppocr_mobile_v2.0_cls_infer.onnx', 'ppocr_keys_v6.txt']) {
+  for (const name of MODEL_FILES) {
     if (!fileOk(path.join(models, name), 1024)) problems.push('OCR 模型或字典缺失: ' + name);
   }
-  for (const name of ['Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'MaterialSymbolsOutlined.ttf']) {
+  for (const name of FONT_FILES) {
     if (!fileOk(path.join(APP_DIR, 'src', 'assets', 'fonts', name), 1024)) problems.push('字体缺失: ' + name);
   }
   if (fileOk(JAR_PATH, 1024)) {
@@ -289,6 +366,7 @@ async function main() {
       await fetchArtifact(artifact, opts.force);
     }
     await fetchGhostscriptPortable(opts.force);
+    restoreAssets();
   }
 
   const { problems } = collectProblems();
@@ -301,7 +379,7 @@ async function main() {
   console.log(opts.check ? '[通过] 离线依赖完整，可以构建。' : '[通过] 离线依赖已备齐，可以构建。');
 }
 
-module.exports = {fetchArtifact};
+module.exports = {fetchArtifact, ensure7z, restoreAssets};
 if (require.main === module) main().catch((err) => {
   console.error(`[失败] ${err.message}`);
   process.exit(1);
