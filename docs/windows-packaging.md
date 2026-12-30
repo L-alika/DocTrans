@@ -2,6 +2,32 @@
 
 适用于 Windows x64 和 PowerShell 7。下面按项目位于 `D:\projects\DocTrans` 编写，换目录时只改路径。所有命令在本地运行，不会触发 GitHub Actions 或自动发布。
 
+## 从旧版升级数据目录
+
+首次升级请退出档通，备份安装目录的整个 `data` 到其他位置，保留发码电脑上的原密钥对。更新源码并备齐第 3 节的依赖后，在 PowerShell 7 执行以下命令。首次升级需要同时更新后端和桌面端，不能只运行 `pack:release` 或替换 `app.asar`。
+
+```powershell
+Set-Location 'D:\projects\DocTrans' -ErrorAction Stop
+mvn -B clean package -DskipTests
+if ($LASTEXITCODE -ne 0) { throw '后端构建失败' }
+Set-Location .\electron-app -ErrorAction Stop
+npm run build:win
+```
+
+运行 `electron-app\dist\DocTrans-Setup-1.3.0.exe`，选择原安装目录，例如 `D:\Tools\DocTrans`。第一次启动时自动整理下列目录，以下路径均相对于安装目录的 `data`。
+
+| 旧位置 | 新位置 |
+|---|---|
+| `.pdfutil\license`、`.pdfutil\storage` | `license`、`storage` |
+| `data` | `database` |
+| `electron`、`appdata` | `cache\electron`、`cache\appdata` |
+| `.pdfutil\logs` | `logs\legacy` |
+| `config`、`upload`、`output` | 原地保留 |
+
+出现同名文件时会提示路径并停止。保留两份备份，核对内容后将冲突副本移到安装目录外，再重新启动。旧目录中的未知项目存入 `legacy`。升级后核对授权、历史记录、默认输出和一次实际转换，再清理备份。
+
+启动时会检查关键运行文件，清理超过 7 天且带有档通标记的历史临时会话。退出前请等转换结束。卸载默认保留数据，静默卸载也保留。勾选删除并再次确认会永久删除数据目录内的授权、缓存、上传文件、转换结果等。自选的外部输出目录与 `legacy` 不在清理范围内。
+
 ## 1. 已经打过包，直接选一种
 
 如果上次已看到 RapidOCR 初始化成功、安装包生成成功，且之后没改源码或依赖，就可以复用 `dist\win-unpacked`。先退出正在运行的 DocTrans。

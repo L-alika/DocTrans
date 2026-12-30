@@ -216,7 +216,7 @@ public class LicenseUtils {
     public static String generateLicenseCode(String macAddress, int expireDays) {
         String privateKey = config("pdfutil.license.private-key", "PDFUTIL_LICENSE_PRIVATE_KEY");
         if (privateKey == null || privateKey.isEmpty()) {
-            throw new IllegalStateException("未配置签发私钥 PDFUTIL_LICENSE_PRIVATE_KEY，"
+            throw new IllegalStateException("未配置签发私钥，"
                     + "请用 tools/license-generator 离线工具发码");
         }
         return generateLicenseCode(macAddress, expireDays, privateKey);
@@ -256,7 +256,7 @@ public class LicenseUtils {
         if (parts.length != 2) throw new IllegalArgumentException("授权码格式不正确");
         String publicKey = config("pdfutil.license.public-key", "PDFUTIL_LICENSE_PUBLIC_KEY");
         if (publicKey == null || publicKey.isEmpty()) {
-            throw new IllegalStateException("未配置授权公钥 PDFUTIL_LICENSE_PUBLIC_KEY，无法校验新版授权码");
+            throw new IllegalStateException("此安装包未配置授权公钥，请联系管理员更新安装包");
         }
         byte[] payload = Base64.getUrlDecoder().decode(parts[0]);
         byte[] signature = Base64.getUrlDecoder().decode(parts[1]);
@@ -265,7 +265,7 @@ public class LicenseUtils {
             key = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(
                     Base64.getDecoder().decode(publicKey.replaceAll("\\s+", ""))));
         } catch (Exception e) {
-            throw new IllegalStateException("授权公钥配置不正确（PDFUTIL_LICENSE_PUBLIC_KEY 应为 X.509 Base64），请联系管理员");
+            throw new IllegalStateException("授权公钥配置不正确，请联系管理员");
         }
         Signature verifier = Signature.getInstance("SHA256withECDSA");
         verifier.initVerify(key);

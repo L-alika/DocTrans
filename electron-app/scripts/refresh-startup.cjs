@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
 const payload = path.join(dist, 'win-unpacked');
 const target = path.join(payload, 'resources', 'app.asar');
-const files = ['main.js', 'src/backend-startup.cjs', 'src/license.html', 'src/index.html'];
+const files = ['main.js', 'src/backend-startup.cjs', 'src/desktop-runtime.cjs', 'src/license.html', 'src/index.html'];
 const locked = error => ['EPERM', 'EACCES', 'EBUSY'].includes(error.code);
 
 async function replaceArchive(source, destination, rename = fs.promises.rename, wait = delay) {
@@ -61,12 +61,20 @@ function readPublicKey(file) {
 }
 
 async function refresh(packOnly = false) {
+    const entries = execFileSync(path.join(payload,'runtime/jdk/bin/jar.exe'),
+        ['tf', path.join(payload,'resources/doctrans-admin.jar')], {encoding:'utf8', windowsHide:true});
+    if (!entries.split(/\r?\n/).includes('BOOT-INF/classes/doctrans-layout-v2.properties')) {
+        throw new Error('后端不支持新版目录，请在项目根目录执行 mvn clean package -DskipTests，再在 electron-app 执行 npm run build:win');
+    }
+    const asar = require('@electron/asar');
+    if (packOnly && !asar.extractFile(target,'main.js').toString().includes('desktop.prepareData(dataRoot)')) {
+        throw new Error('桌面端仍使用旧目录，请在 electron-app 执行 npm run build:win');
+    }
     const publicKey = readPublicKey(path.resolve(root, '../tools/license-generator/license-public.txt'));
     if (!publicKey) {
         console.warn('未找到本地发码公钥，若客户端未另行配置公钥，授权码将无法验证。');
         if (packOnly) return;
     }
-    const asar = require('@electron/asar');
     const version = JSON.parse(asar.extractFile(target, 'package.json')).version;
     if (version !== require('../package.json').version) throw new Error('程序目录与当前项目版本不匹配');
     if (packOnly) {

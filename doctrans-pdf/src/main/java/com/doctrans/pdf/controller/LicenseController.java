@@ -1,5 +1,6 @@
 package com.doctrans.pdf.controller;
 
+import com.doctrans.common.utils.DocTransPaths;
 import com.doctrans.common.core.domain.AjaxResult;
 import com.doctrans.common.utils.LicenseUtils;
 import org.slf4j.Logger;
@@ -39,7 +40,7 @@ public class LicenseController {
      * 获取授权文件存储路径
      */
     private String getLicenseDir() {
-        String configPath = System.getProperty("user.home") + "/.pdfutil/license";
+        String configPath = DocTransPaths.root() + "/license";
         File dir = new File(configPath);
         if (!dir.exists()) {
             dir.mkdirs();
