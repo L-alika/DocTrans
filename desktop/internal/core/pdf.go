@@ -18,6 +18,7 @@ type Result struct {
 	Dir, Message string
 	Pages        int
 	Bytes        int64
+	Done, Failed int
 }
 
 func checkImage(path string) error {
