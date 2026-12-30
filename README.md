@@ -1,5 +1,7 @@
 # 档通 DocTrans - 系统说明
 
+[Windows 打包手册](docs/windows-packaging.md) · 快速安装版、绿色 ZIP、正式安装版、首次构建与故障排查
+
 ## 一、软件简介
 
 档通 DocTrans是一款用于**档案数字化**的桌面软件，可以将扫描的图片（JPG、PNG等）转换为标准的PDF文件，同时支持Word、Excel等Office文档的转换。
