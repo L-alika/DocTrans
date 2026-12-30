@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="art" aria-hidden="true" viewBox="0 0 220 164"><defs>
+ <linearGradient id="p1" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#fdfdfd"/><stop offset="1" stop-color="#d8dce5"/></linearGradient>
+ <linearGradient id="r1" x2=".4" y2="1"><stop stop-color="#ff6670"/><stop offset=".45" stop-color="#dc263f"/><stop offset="1" stop-color="#a6092b"/></linearGradient>
+ <filter id="s1" x="-60%" y="-60%" width="240%" height="240%"><feDropShadow dx="0" dy="7" stdDeviation="6" flood-opacity=".19" flood-color="#4b2033"/></filter>
+ <g id="d1"><path d="M-34 -55H19L40 -34V49Q40 55 34 55H-34Q-40 55 -40 49V-49Q-40 -55 -34 -55" fill="url(#p1)" stroke="#d2d5dd"/><path d="M19 -55V-40Q19 -34 25 -34H40" fill="#d7dbe5"/>
+ <rect x="-26" y="-36" width="30" height="6" rx="2" fill="url(#r1)"/><path d="M-26 -15H25M-26 -5H19M-26 5H25M-26 15H9M-26 34H23" stroke="#ced1db" stroke-width="3.5" stroke-linecap="round"/></g>
+ </defs><g filter="url(#s1)"><use href="#d1" transform="translate(110 79) rotate(6)"/><path d="M73 33H54V52M148 33H167V52M54 111V130H73M148 130H167V111" stroke="url(#r1)" stroke-width="5" stroke-linejoin="round" fill="none"/><g class="beam"><path d="M52 53H168V82H52Z" fill="#f4364a" opacity=".12"/><rect x="42" y="79" width="137" height="4" rx="2" fill="#ef1638"/><circle cx="148" cy="81" r="6" fill="#fff" stroke="#ef1638" stroke-width="3"/></g></g></svg>

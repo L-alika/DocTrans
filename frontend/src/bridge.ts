@@ -1,0 +1,28 @@
+export const presets = ['quick','hd','archive'] as const
+export type Settings = { Dark:boolean; Mode:typeof presets[number] }
+export type Task = {
+  ID:number; Name:string; Status:'queued'|'running'|'paused'|'done'|'cancelled'
+  LastError:string; Count:number; Bytes:number; Errors:number; Skipped:number; Hits:number
+  ByKind:Record<string,number>
+}
+export type Row = {Path:string;Kind:string;Size:number;Detail:string}
+interface Bridge {
+  Pick(folder:boolean):Promise<number>
+  Tasks():Promise<Task[]>
+  Control(id:number,action:string):Promise<void>
+  Page(id:number,offset:number):Promise<Row[]>
+  ClearCache():Promise<void>
+  Settings():Promise<Settings>
+  Save(settings:Settings):Promise<void>
+}
+declare global {
+  interface Window {
+    go?: { main: {App:Bridge} }
+    runtime?: {
+      EventsOn(name:string, callback:(value:any)=>void):()=>void
+      OnFileDrop(cb:()=>void,useTarget:boolean):void
+      OnFileDropOff():void
+    }
+  }
+}
+export const desktop=window.go?.main?.App

@@ -1,4 +1,6 @@
 import { createApp } from "vue";
+import Desktop from "./Desktop.vue";
+import {desktop} from "./bridge";
 import { createPinia } from "pinia";
 import { createRouter, createWebHashHistory } from "vue-router";
 import App from "./App.vue";
@@ -14,4 +16,5 @@ const router = createRouter({
     { path: "/:any(.*)", redirect: "/" },
   ],
 });
-createApp(App).use(createPinia()).use(router).mount("#app");
+if (desktop) createApp(Desktop).mount("#app");
+else createApp(App).use(createPinia()).use(router).mount("#app");
