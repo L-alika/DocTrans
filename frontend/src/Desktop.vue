@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus} from './bridge'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus} from './bridge'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -13,11 +13,16 @@ const tools=[
  {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
  {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'},
  {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'},
- {id:'ocr',icon:ScanText,title:'OCR 双层 PDF',desc:'图片/PDF 识别生成可搜索 PDF'}
+ {id:'ocr',icon:ScanText,title:'OCR 双层 PDF',desc:'图片/PDF 识别生成可搜索 PDF'},
+ {id:'ofd',icon:FileArchive,title:'OFD 输出',desc:'图片/PDF 生成单层或双层 OFD'},
+ {id:'office',icon:FileSpreadsheet,title:'Office 转换',desc:'Word/Excel/PPT 转 PDF 或 OFD'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
 const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
 const ocrStatus=ref<OcrStatus|null>(null)
+const ofdOpts=ref<OfdOptions>({Mode:'double',DPI:300,Deskew:true})
+const officeOpts=ref<OfficeOptions>({Output:'pdf',Deskew:true})
+const officeStatus=ref<OfficeStatus|null>(null)
 const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const reason=computed(()=>{
  const t=task.value
@@ -27,6 +32,15 @@ const reason=computed(()=>{
  if(active.value.id==='ocr'){
    if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
    return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
+ }
+ if(active.value.id==='ofd'){
+   if(ofdOpts.value.Mode==='double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
+   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
+ }
+ if(active.value.id==='office'){
+   if(officeStatus.value&&!officeStatus.value.Ready)return officeStatus.value.Message
+   if(officeOpts.value.Output==='ofd-double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
+   return t.ByKind.Office===t.Count?'':'请单独添加 Office 文档'
  }
  if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
  return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
@@ -40,6 +54,10 @@ async function convert(){
    ? await api.ProcessImages(selected.value,{...imageOpts.value})
    : active.value.id==='ocr'
    ? await api.RunOcr(selected.value,{...ocrOpts.value})
+   : active.value.id==='ofd'
+   ? await api.RunOfd(selected.value,{...ofdOpts.value})
+   : active.value.id==='office'
+   ? await api.RunOffice(selected.value,{...officeOpts.value})
    : await api.Convert(selected.value,active.value.id)
   result.value=r.Dir?[r.Message,active.value.id==='process'?'':r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
@@ -99,6 +117,7 @@ onMounted(async()=>{
  timer=window.setInterval(()=>{if(tasks.value.some(t=>['running','queued'].includes(t.Status)))refresh()},500)
  try{update(await api.Settings());ready.value=true}catch(e){fail(e)}
  try{ocrStatus.value=await api.OcrStatus()}catch(e){fail(e)}
+ try{officeStatus.value=await api.OfficeStatus()}catch(e){fail(e)}
  await refresh()
 })
 onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
@@ -152,6 +171,27 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <label class="check"><input type="checkbox" v-model="ocrOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
 <span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
 </div>
+<div v-if="active.id==='ofd'" class="image-opts">
+<label>OFD 类型
+<select v-model="ofdOpts.Mode" :disabled="busy">
+<option value="double">双层（OCR 文字层）</option><option value="single">单层（仅底图）</option>
+</select></label>
+<label>扫描 DPI
+<select v-model.number="ofdOpts.DPI" :disabled="busy">
+<option :value="150">150</option><option :value="200">200</option>
+<option :value="300">300</option><option :value="600">600</option>
+</select></label>
+<label class="check"><input type="checkbox" v-model="ofdOpts.Deskew" :disabled="busy||ofdOpts.Mode==='single'">自动纠偏（倾斜明显时）</label>
+<span class="hint">{{ofdOpts.Mode==='double'?(ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'):'单层不跑 OCR'}}</span>
+</div>
+<div v-if="active.id==='office'" class="image-opts">
+<label>输出
+<select v-model="officeOpts.Output" :disabled="busy">
+<option value="pdf">PDF（保留文字层）</option><option value="ofd-single">单层 OFD</option><option value="ofd-double">双层 OFD（OCR 文字层）</option>
+</select></label>
+<label class="check"><input type="checkbox" v-model="officeOpts.Deskew" :disabled="busy||officeOpts.Output!=='ofd-double'">自动纠偏</label>
+<span class="hint">{{officeStatus?officeStatus.Message:'正在检查 LibreOffice…'}}</span>
+</div>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
 <div class="summary">
@@ -177,7 +217,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <template v-if="task.Status==='done'">
 <span v-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
-<button v-if="busy&&['process','ocr'].includes(active.id)" @click="cancelProcess">取消处理</button>
+<button v-if="busy&&['process','ocr','ofd','office'].includes(active.id)" @click="cancelProcess">取消处理</button>
 </template>
 </div>
 </template>
@@ -193,7 +233,7 @@ section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
 .covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
 .covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
 .art{color:var(--red)}
-.covers.compact{grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
+.covers.compact{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
 .compact .art{margin:0}
 .compact .check{display:none}
 .shift{min-height:28px;padding:0 4px}

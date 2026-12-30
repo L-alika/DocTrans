@@ -36,6 +36,7 @@ type Scanner struct {
 var kinds = map[string]string{
 	".pdf": "PDF", ".ofd": "OFD",
 	".doc": "Office", ".docx": "Office", ".xls": "Office", ".xlsx": "Office", ".ppt": "Office", ".pptx": "Office",
+	".odt": "Office", ".ods": "Office", ".odp": "Office", ".rtf": "Office",
 	".jpg": "图片", ".jpeg": "图片", ".png": "图片", ".tif": "图片", ".tiff": "图片", ".bmp": "图片", ".webp": "图片",
 }
 
