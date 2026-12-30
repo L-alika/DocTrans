@@ -133,10 +133,14 @@ if ($LASTEXITCODE -eq 0) { npm run pack:fast }
 ## 6. 交付前验证
 
 1. 绿色版请完整解压到独立可写目录，例如 `D:\DocTrans-Portable`，双击其中的 `DocTrans.exe`。不要直接从压缩包内启动。退出后可备份同目录的 `data`，再移动或删除整个文件夹。
-2. 安装版可直接输入完整路径，如 `D:\Tools\DocTrans`。也可以点击“选择文件夹”，选中 `D:\Tools` 后自动补上 `DocTrans`。支持非 C 盘的可写子目录，首次安装请使用新目录或空目录。退出后可从 Windows 已安装的应用或安装目录的 `Uninstall.exe` 卸载。默认保留 data。请勿混用绿色版与安装版目录。
+2. 安装版可直接输入完整路径，如 `D:\Tools\DocTrans`。也可以点击“选择文件夹”，选中 `D:\Tools` 后自动补上 `DocTrans`。支持非 C 盘的可写子目录，首次安装请使用新目录或空目录。退出后可在 Windows 已安装的应用搜索「DocTrans 档通」，也可在开始菜单选择「卸载 DocTrans 档通」，或运行安装目录的 `Uninstall.exe`。默认保留 data。请勿混用绿色版与安装版目录。
 3. 在测试电脑上断网试跑图片 OCR、PDF 和 Office 转换，核对结果并测试卸载。之前自动化安装测试曾失败，发布前尤其要验证含中文和空格的路径。
 4. 在 electron-app 目录执行下方命令查看每个产物的 SHA-256。正式发布另见[发布清单](release-checklist.md)。
 
 ```powershell
 Get-ChildItem .\dist\DocTrans-* -File | Get-FileHash -Algorithm SHA256
 ```
+
+## 7. 授权公钥
+
+在发码电脑上保留原密钥对。三种 pack 命令和启动修复脚本会读取项目内 tools/license-generator/license-public.txt，将校验通过的公钥写入 app.asar。不要复制或上传 license-private.txt。打包环境没有公钥时会提示警告，发布前请确认已提供发码公钥。已生成的旧包不会随项目更新。若旧目录仍缺公钥支持，请退出程序，在 electron-app 下运行 `node scripts/refresh-startup.cjs`，确认已更新 win-unpacked 后再打包。测试副本独立保存授权状态。

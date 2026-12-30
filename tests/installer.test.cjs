@@ -63,3 +63,11 @@ test('new nested install path and resizable native folder picker', () => {
     assert.match(nsis, /StrCmp \$INSTDIR "\$0" invalid/);
     assert.match(nsis, /GetTempFileName \$2 "\$INSTDIR"/);
 });
+
+test('Windows uninstall entry is verified and the Start menu shortcut is removed', () => {
+    assert.ok(nsis.includes('WriteRegStr HKCU "${APPKEY}" "DisplayName" "DocTrans 档通"'));
+    assert.ok(nsis.includes('ReadRegStr $0 HKCU "${APPKEY}" "UninstallString"'));
+    assert.ok(nsis.includes('CreateShortcut "$SMPROGRAMS\\卸载 DocTrans 档通.lnk" "$INSTDIR\\Uninstall.exe"'));
+    assert.ok(nsis.includes('Delete "$SMPROGRAMS\\卸载 DocTrans 档通.lnk"'));
+    assert.ok(nsis.includes('DeleteRegKey HKCU "${APPKEY}"'));
+});

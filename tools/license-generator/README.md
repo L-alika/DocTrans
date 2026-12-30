@@ -3,6 +3,22 @@
 旧版授权码为 AES 对称加密，密钥曾硬编码在公开仓库中，视为已泄露、任何人可伪造。
 新版改为 ECDSA P-256 非对称签名：私钥只在发码方本地，客户端只内嵌/配置公钥验签。
 
+## Windows 日常使用
+
+双击仓库根目录的 `生成授权码.bat`。首次使用且从未签发过授权码，按 Y 创建密钥，然后输入 MAC 地址和有效天数（0 表示永久）。以后双击会复用私钥。若以前发过码，请按 N 取消并恢复原密钥。已有公钥却缺少私钥时，脚本会停止以防误换密钥。新密钥对应的公钥仍需配置到客户端，详见下文。
+
+脚本优先使用打包目录中的 Java，然后检查 JAVA_HOME、PATH 和常见安装位置。直接运行源码，无需手动编译，不修改系统环境变量。旧的 class 文件无需删除。
+
+在 PowerShell 中也可直接从仓库根目录执行以下命令。
+
+```powershell
+Set-Location .\tools\license-generator -ErrorAction Stop
+$bin = '..\..\electron-app\dist\win-unpacked\runtime\jdk\bin'
+& "$bin\java.exe" '-Dfile.encoding=UTF-8' -cp $bin LicenseGenerator.java
+```
+
+已有授权体系时请使用原有私钥，不要重新生成密钥对。生成器的工作目录应为本目录，以便找到本地私钥。
+
 ## 首次使用：生成密钥对
 
 ```bash

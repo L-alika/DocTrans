@@ -149,7 +149,7 @@
             document.getElementById('deviceName').textContent = navigator.platform || 'Windows PC';
 
             try {
-                const API_BASE = 'http://localhost:8139';
+                const API_BASE = 'http://127.0.0.1:8139';
                 console.log('正在请求 ' + API_BASE + '/api/license/mac-addresses ...');
                 const response = await fetch(API_BASE + '/api/license/mac-addresses');
                 console.log('响应状态:', response.status);
@@ -259,7 +259,7 @@
             btnText.textContent = '验证中...';
 
             try {
-                const API_BASE = 'http://localhost:8139';
+                const API_BASE = 'http://127.0.0.1:8139';
                 const response = await fetch(API_BASE + '/api/license/activate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },

@@ -344,15 +344,34 @@ Section "安装"
   SetRegView 64
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "${APPKEY}" "DisplayName" "档通 DocTrans"
+  IfErrors registrationFailed
+  IfFileExists "$INSTDIR\Uninstall.exe" 0 registrationFailed
+  WriteRegStr HKCU "${APPKEY}" "DisplayName" "DocTrans 档通"
   WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${APPKEY}" "Publisher" "Alika"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\DocTrans.exe"
+  WriteRegStr HKCU "${APPKEY}" "DisplayIcon" '"$INSTDIR\DocTrans.exe",0'
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  IfErrors 0 +2
-  Abort "写入卸载信息失败"
+  WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
+  SectionGetSize 0 $0
+  WriteRegDWORD HKCU "${APPKEY}" "EstimatedSize" $0
+  IfErrors registrationFailed
+  ReadRegStr $0 HKCU "${APPKEY}" "InstallLocation"
+  StrCmp $0 "$INSTDIR" 0 registrationFailed
+  ReadRegStr $0 HKCU "${APPKEY}" "UninstallString"
+  StrCmp $0 '"$INSTDIR\Uninstall.exe"' 0 registrationFailed
+  ReadRegStr $0 HKCU "${APPKEY}" "DisplayName"
+  StrCmp $0 "DocTrans 档通" 0 registrationFailed
+  CreateShortcut "$SMPROGRAMS\卸载 DocTrans 档通.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\档通 DocTrans.lnk" "$INSTDIR\DocTrans.exe"
   CreateShortcut "$SMPROGRAMS\档通 DocTrans.lnk" "$INSTDIR\DocTrans.exe"
+  Goto registered
+  registrationFailed:
+    MessageBox MB_ICONSTOP "无法为当前用户登记卸载信息。请检查安装目录和当前用户权限后重试。$\r$\n$INSTDIR" /SD IDOK
+    SetErrorLevel 3
+    Abort
+  registered:
 SectionEnd
 
 Section "Uninstall"
@@ -369,6 +388,7 @@ Section "Uninstall"
   IfErrors 0 +2
   Abort "请退出档通后重新卸载。"
   !include "dist\remove-files.nsh"
+  Delete "$SMPROGRAMS\卸载 DocTrans 档通.lnk"
   Delete "$DESKTOP\档通 DocTrans.lnk"
   Delete "$SMPROGRAMS\档通 DocTrans.lnk"
   Delete "$INSTDIR\install-deps.log"

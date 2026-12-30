@@ -31,7 +31,14 @@ $neighbor = Join-Path $parent 'other-app.txt'
 Set-Content $neighbor 'preserve'
 $target = Join-Path $parent 'DocTrans'
 if ((Invoke-SetupTest $Setup "/S /D=$target") -ne 0) { throw 'Offline install failed' }
-if ((Get-ItemProperty $key).InstallLocation -ne $target) { throw 'Wrong location' }
+$entry = Get-ItemProperty $key
+if ($entry.InstallLocation -ne $target) { throw 'Wrong location' }
+if ($entry.DisplayName -ne 'DocTrans 档通' -or $entry.UninstallString -ne ('"{0}\Uninstall.exe"' -f $target)) {
+    throw 'Missing or invalid Windows uninstall entry'
+}
+if ($entry.EstimatedSize -le 0 -or !$entry.DisplayVersion) { throw 'Missing application metadata' }
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) '卸载 DocTrans 档通.lnk'
+if (!(Test-Path -LiteralPath $link)) { throw 'Missing uninstall shortcut' }
 foreach ($file in 'DocTrans.exe','Uninstall.exe','runtime/python/python.exe','runtime/libreoffice/program/soffice.exe','resources/doctrans-admin.jar') {
     if (!(Test-Path "$target/$file")) { throw "Missing $file" }
 }
@@ -47,3 +54,4 @@ if ((Test-Path $key) -or (Test-Path "$target/DocTrans.exe") -or (Test-Path "$tar
 if (!(Test-Path "$target/data/output/keep.txt") -or !(Test-Path "$target/keep.txt")) { throw 'User files removed' }
 if (Compare-Object $before (Read-EnvironmentSnapshot)) { throw 'Uninstaller changed environment' }
 if ((Get-Content $neighbor) -ne 'preserve') { throw 'Sibling file changed' }
+if (Test-Path -LiteralPath $link) { throw 'Uninstall shortcut was not removed' }

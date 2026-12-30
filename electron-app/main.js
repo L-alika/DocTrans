@@ -82,7 +82,7 @@ if (!gotTheLock) {
 
 // Java后端端口
 const SERVER_PORT = 8139;
-const SERVER_URL = `http://localhost:${SERVER_PORT}`;
+const {host, checkPort, waitForReady} = require('./src/backend-startup.cjs');
 
 // 日志文件路径（打包模式在安装目录 data\logs 下）
 const logFilePath = isDev
@@ -320,51 +320,6 @@ function getJarPath() {
 
 // ==================== 设备授权相关 ====================
 
-// 检查授权状态
-async function checkLicense() {
-    try {
-        const response = await new Promise((resolve, reject) => {
-            const options = {
-                hostname: 'localhost',
-                port: SERVER_PORT,
-                path: '/api/license/status',
-                method: 'GET',
-                timeout: 5000
-            };
-
-            const req = http.request(options, (res) => {
-                let data = '';
-                res.on('data', (chunk) => data += chunk);
-                res.on('end', () => {
-                    try {
-                        resolve(JSON.parse(data));
-                    } catch (e) {
-                        reject(e);
-                    }
-                });
-            });
-
-            req.on('error', reject);
-            req.on('timeout', () => {
-                req.destroy();
-                reject(new Error('timeout'));
-            });
-
-            req.end();
-        });
-
-        // PDFUtil框架：code 0 表示成功
-        if ((response.code === 0 || response.code === 200) && response.data) {
-            isLicensed = response.data.licensed;
-            return isLicensed;
-        }
-        return false;
-    } catch (error) {
-        log(`检查授权状态失败: ${error.message}`);
-        return false;
-    }
-}
-
 // 创建授权窗口
 function createLicenseWindow() {
     log('创建授权窗口...');
@@ -485,267 +440,212 @@ function findJavaExe() {
 }
 
 // 启动Java后端
-function startJavaBackend() {
-    return new Promise((resolve, reject) => {
-        const jarPath = getJarPath();
-        const modelsPath = path.join(getResourcePath(), 'models');
-        const scriptsPath = path.join(getResourcePath(), 'scripts');
-        const pythonPath = findPythonPath();
+async function startJavaBackend() {
+    await checkPort(SERVER_PORT);
+    const jarPath = getJarPath();
+    const modelsPath = path.join(getResourcePath(), 'models');
+    const scriptsPath = path.join(getResourcePath(), 'scripts');
+    const pythonPath = findPythonPath();
 
-        log(`JAR路径: ${jarPath}`);
-        log(`JAR存在: ${fs.existsSync(jarPath)}`);
-        log(`Python路径: ${pythonPath}`);
+    log(`JAR路径: ${jarPath}`);
+    log(`JAR存在: ${fs.existsSync(jarPath)}`);
+    log(`Python路径: ${pythonPath}`);
 
-        if (!fs.existsSync(jarPath)) {
-            const error = `JAR文件不存在: ${jarPath}`;
-            log(error);
-            reject(new Error(`${error}\n请先运行 mvn package 构建项目`));
-            return;
+    if (!fs.existsSync(jarPath)) {
+        const error = `JAR文件不存在: ${jarPath}`;
+        log(error);
+        throw new Error(error);
+    }
+
+    log('启动Java后端...');
+
+    // 【修改】使用RapidOCR脚本（高性能，推荐）
+    // 如果rapidocr_wrapper.py不存在，回退到paddleocr_wrapper.py
+    let ocrScriptPath = path.join(scriptsPath, 'rapidocr_wrapper.py');
+    const ocrServiceScriptPath = path.join(scriptsPath, 'rapidocr_service.py');
+    let ocrType = 'rapid';
+
+    if (!fs.existsSync(ocrScriptPath)) {
+        log('[WARN] RapidOCR脚本不存在，回退到PaddleOCR');
+        ocrScriptPath = path.join(scriptsPath, 'paddleocr_wrapper.py');
+        ocrType = 'local_paddle';
+    }
+
+    log(`OCR引擎: ${ocrType}`);
+    log(`脚本路径: ${ocrScriptPath}`);
+    log(`脚本存在: ${fs.existsSync(ocrScriptPath)}`);
+    log(`常驻OCR服务脚本: ${ocrServiceScriptPath}`);
+    log(`常驻OCR服务脚本存在: ${fs.existsSync(ocrServiceScriptPath)}`);
+    log(`模型路径: ${modelsPath}`);
+    log(`模型存在: ${fs.existsSync(modelsPath)}`);
+
+    const javaArgs = [
+        '-Dfile.encoding=UTF-8',
+        `-Dpdfutil.pdf.pythonPath=${pythonPath}`,
+        `-Dpython.path=${pythonPath}`,
+        // OCR引擎配置（与application.yml保持一致）
+        `-Dpdfutil.pdf.ocrType=${ocrType}`,
+        `-Dpdfutil.pdf.ocrModelVersion=${process.env.OCR_MODEL_VERSION || 'v6'}`,
+        `-Docr.engine=${ocrType}`,
+        `-DRAPIDOCR_SCRIPT=${ocrScriptPath}`,
+        `-Dpdfutil.pdf.rapidOcrScriptPath=${ocrScriptPath}`,
+        `-Drapidocr.service.script.path=${ocrServiceScriptPath}`,
+        '-Dpdfutil.pdf.residentOcrEnabled=true',
+        `-DRAPIDOCR_MODEL_DIR=${path.join(modelsPath, 'rapidocr')}`,
+        `-Dpdfutil.pdf.rapidOcrModelDir=${path.join(modelsPath, 'rapidocr')}`,
+        // PaddleOCR配置（兼容）
+        `-DPADDLEOCR_SCRIPT=${path.join(scriptsPath, 'paddleocr_wrapper.py')}`,
+        `-Dpdfutil.pdf.paddleOcrScriptPath=${path.join(scriptsPath, 'paddleocr_wrapper.py')}`,
+    ];
+
+    javaArgs.push('-jar', jarPath, `--server.address=${host}`, `--server.port=${SERVER_PORT}`,
+        '--spring.profiles.active=desktop', `--pdfutil.pdf.pythonPath=${pythonPath}`);
+
+    // 打包模式：后端数据全部落在安装目录 data\ 下，不写用户主目录 ~/.pdfutil。
+    // 显式覆盖 application.yml 的 dataDir/uploadDir/outputDir/profile/日志路径；
+    // 后端少数硬编码 user.home/.pdfutil 的位置（授权、本地存储）靠 -Duser.home
+    // 一并收进 data\.pdfutil，安装器已把旧授权迁移到那里。
+    const libreOfficeExe = path.join(runtimeDir, 'libreoffice', 'program', 'soffice.exe');
+    if (!isDev) {
+        for (const sub of ['data', 'upload', 'output', 'logs', 'temp', 'config', 'electron', 'appdata']) {
+            try { fs.mkdirSync(path.join(dataRoot, sub), { recursive: true }); } catch (e) { /* 安装器已建，失败由后端报错 */ }
         }
-
-        log('启动Java后端...');
-
-        // 【修改】使用RapidOCR脚本（高性能，推荐）
-        // 如果rapidocr_wrapper.py不存在，回退到paddleocr_wrapper.py
-        let ocrScriptPath = path.join(scriptsPath, 'rapidocr_wrapper.py');
-        const ocrServiceScriptPath = path.join(scriptsPath, 'rapidocr_service.py');
-        let ocrType = 'rapid';
-
-        if (!fs.existsSync(ocrScriptPath)) {
-            log('[WARN] RapidOCR脚本不存在，回退到PaddleOCR');
-            ocrScriptPath = path.join(scriptsPath, 'paddleocr_wrapper.py');
-            ocrType = 'local_paddle';
-        }
-
-        log(`OCR引擎: ${ocrType}`);
-        log(`脚本路径: ${ocrScriptPath}`);
-        log(`脚本存在: ${fs.existsSync(ocrScriptPath)}`);
-        log(`常驻OCR服务脚本: ${ocrServiceScriptPath}`);
-        log(`常驻OCR服务脚本存在: ${fs.existsSync(ocrServiceScriptPath)}`);
-        log(`模型路径: ${modelsPath}`);
-        log(`模型存在: ${fs.existsSync(modelsPath)}`);
-
-        const javaArgs = [
-            '-Dfile.encoding=UTF-8',
-            `-Dpdfutil.pdf.pythonPath=${pythonPath}`,
-            `-Dpython.path=${pythonPath}`,
-            '-jar',
-            jarPath,
-            `--server.port=${SERVER_PORT}`,
-            '--spring.profiles.active=desktop',
-            `--pdfutil.pdf.pythonPath=${pythonPath}`,
-            // OCR引擎配置（与application.yml保持一致）
-            `-Dpdfutil.pdf.ocrType=${ocrType}`,
-            `-Dpdfutil.pdf.ocrModelVersion=${process.env.OCR_MODEL_VERSION || 'v6'}`,
-            `-Docr.engine=${ocrType}`,
-            `-DRAPIDOCR_SCRIPT=${ocrScriptPath}`,
-            `-Dpdfutil.pdf.rapidOcrScriptPath=${ocrScriptPath}`,
-            `-Drapidocr.service.script.path=${ocrServiceScriptPath}`,
-            '-Dpdfutil.pdf.residentOcrEnabled=true',
-            `-DRAPIDOCR_MODEL_DIR=${path.join(modelsPath, 'rapidocr')}`,
-            `-Dpdfutil.pdf.rapidOcrModelDir=${path.join(modelsPath, 'rapidocr')}`,
-            // PaddleOCR配置（兼容）
-            `-DPADDLEOCR_SCRIPT=${path.join(scriptsPath, 'paddleocr_wrapper.py')}`,
-            `-Dpdfutil.pdf.paddleOcrScriptPath=${path.join(scriptsPath, 'paddleocr_wrapper.py')}`,
-        ];
-
-        // 打包模式：后端数据全部落在安装目录 data\ 下，不写用户主目录 ~/.pdfutil。
-        // 显式覆盖 application.yml 的 dataDir/uploadDir/outputDir/profile/日志路径；
-        // 后端少数硬编码 user.home/.pdfutil 的位置（授权、本地存储）靠 -Duser.home
-        // 一并收进 data\.pdfutil，安装器已把旧授权迁移到那里。
-        const libreOfficeExe = path.join(runtimeDir, 'libreoffice', 'program', 'soffice.exe');
-        if (!isDev) {
-            for (const sub of ['data', 'upload', 'output', 'logs', 'temp', 'config', 'electron', 'appdata']) {
-                try { fs.mkdirSync(path.join(dataRoot, sub), { recursive: true }); } catch (e) { /* 安装器已建，失败由后端报错 */ }
-            }
-            javaArgs.unshift(
-                `-Duser.home=${dataRoot}`,
-                `-Djava.io.tmpdir=${path.join(dataRoot, 'temp')}`
-            );
-            javaArgs.push(
-                `--pdfutil.profile=${path.join(dataRoot, 'upload')}`,
-                `--pdfutil.pdf.dataDir=${path.join(dataRoot, 'data')}`,
-                `--pdfutil.pdf.uploadDir=${path.join(dataRoot, 'upload')}`,
-                `--pdfutil.pdf.outputDir=${path.join(dataRoot, 'output')}`,
-                `--logging.file.name=${path.join(dataRoot, 'logs', 'pdfutil.log')}`,
-                `--pdfutil.pdf.libreofficePath=${libreOfficeExe}`
-            );
-            log(`便携数据目录: ${dataRoot}`);
-            if (!fs.existsSync(libreOfficeExe)) {
-                log('[WARN] 未安装 LibreOffice 可选组件，Office 转 PDF 将不可用');
-            }
-        }
-
-        // 构建子进程 PATH（只影响后端子进程，不改系统 PATH）
-        // 打包模式只拼安装目录 runtime\ 下的便携依赖；开发模式回退系统查找。
-        const extraPaths = [];
-        const addPathIfExists = (label, dir) => {
-            if (dir && fs.existsSync(dir)) {
-                extraPaths.push(dir);
-                log(`添加 ${label} 到子进程 PATH: ${dir}`);
-                return true;
-            }
-            return false;
-        };
-
-        if (!isDev) {
-            addPathIfExists('JDK', path.join(runtimeDir, 'jdk', 'bin'));
-            addPathIfExists('Python', path.join(runtimeDir, 'python'));
-            addPathIfExists('Poppler', path.join(runtimeDir, 'poppler', 'Library', 'bin'));
-            addPathIfExists('Ghostscript', path.join(runtimeDir, 'ghostscript', 'bin'));
-            addPathIfExists('LibreOffice', path.join(runtimeDir, 'libreoffice', 'program'));
-            addPathIfExists('PaddlePaddle DLL',
-                path.join(runtimeDir, 'python', 'Lib', 'site-packages', 'paddle', 'libs'));
-        } else {
-            addPathIfExists('Poppler',
-                findSubDirPath('C:\\Program Files\\PDFUtil', 'poppler-', path.join('Library', 'bin')));
-            const gsBin = findSubDirPath('C:\\Program Files\\gs', 'gs', 'bin');
-            addPathIfExists('Ghostscript', gsBin);
-            const javaExeForPath = findJavaExe();
-            if (javaExeForPath !== 'java') {
-                addPathIfExists('Java', path.dirname(javaExeForPath));
-            }
-            if (pythonPath !== 'python' && fs.existsSync(pythonPath)) {
-                const pythonDir = path.dirname(pythonPath);
-                addPathIfExists('Python', pythonDir);
-                if (process.platform === 'win32') {
-                    addPathIfExists('PaddlePaddle DLL',
-                        path.join(pythonDir, 'Lib', 'site-packages', 'paddle', 'libs'));
-                }
-            }
-        }
-
-        // 构建新 PATH
-        const originalPath = process.env.PATH || '';
-        const newPath = extraPaths.length > 0
-            ? [...extraPaths, originalPath].join(';')
-            : originalPath;
-
-        const env = {
-            ...process.env,
-            'PATH': newPath,
-            'RAPIDOCR_SCRIPT': ocrScriptPath,
-            'RAPIDOCR_SERVICE_SCRIPT': ocrServiceScriptPath,
-            'RAPIDOCR_MODEL_DIR': path.join(modelsPath, 'rapidocr'),
-            'OCR_MODEL_VERSION': process.env.OCR_MODEL_VERSION || 'v6',
-            'PYTHON_PATH': pythonPath,
-            'PYTHONIOENCODING': 'utf-8',
-            'PDFUTIL_LOCAL_TOKEN': LOCAL_TOKEN,
-            'JAVA_TOOL_OPTIONS': '-Dfile.encoding=UTF-8',
-            // 解决 OpenMP 多次加载问题
-            'KMP_DUPLICATE_LIB_OK': 'TRUE',
-            // 打包模式：子进程的家目录/AppData/临时目录一并收进安装目录 data\，
-            // 避免 LibreOffice 配置、Python 缓存等写回 C 盘用户目录。
-            // 内部名 PDFUTIL_LOCAL_TOKEN / X-PDFUtil-Token 保持不变（与后端约定）。
-            ...(!isDev ? {
-                'JAVA_HOME': path.join(runtimeDir, 'jdk'),
-                'LIBREOFFICE_PATH': libreOfficeExe,
-                'PDF_UPLOAD_DIR': path.join(dataRoot, 'upload'),
-                'PDF_OUTPUT_DIR': path.join(dataRoot, 'output'),
-                'HOME': dataRoot,
-                'USERPROFILE': dataRoot,
-                'APPDATA': path.join(dataRoot, 'appdata'),
-                'LOCALAPPDATA': path.join(dataRoot, 'appdata'),
-                'TEMP': path.join(dataRoot, 'temp'),
-                'TMP': path.join(dataRoot, 'temp'),
-            } : {}),
-        };
-
-        if (!isDev && process.platform === 'win32') {
-            // Windows 的 Path/PATH 不区分大小写。只改后端进程自己的环境副本。
-            for (const key of Object.keys(env)) {
-                if (/^(path|pythonhome|pythonpath|java_home|_java_options|jdk_java_options|virtual_env)$/i.test(key)) delete env[key];
-            }
-            const windows = process.env.SystemRoot || 'C:\\Windows';
-            env.PATH = [...extraPaths, path.join(windows, 'System32'), windows].join(';');
-            env.JAVA_HOME = path.join(runtimeDir, 'jdk');
-            env.PYTHONNOUSERSITE = '1';
-            env.PYTHONDONTWRITEBYTECODE = '1';
-        }
-        const javaExe = findJavaExe();
-        log(`Java路径: ${javaExe}`);
-        javaProcess = spawn(javaExe, javaArgs, {
-            stdio: ['ignore', 'pipe', 'pipe'],
-            detached: false,
-            env: env
-        });
-
-        let startupOutput = '';
-
-        javaProcess.stdout.on('data', (data) => {
-            // Java 已设置 -Dfile.encoding=UTF-8，直接解码为 UTF-8
-            const output = data.toString('utf8');
-            startupOutput += output;
-            log(`[Java stdout] ${safeTruncate(output.trim(), 200)}`);
-
-            if (output.includes('Started DocTransApplication') || output.includes('Tomcat started on port')) {
-                log('Java后端启动成功');
-                resolve();
-            }
-        });
-
-        javaProcess.stderr.on('data', (data) => {
-            // Java 已设置 -Dfile.encoding=UTF-8，直接解码为 UTF-8
-            const output = data.toString('utf8');
-            log(`[Java stderr] ${safeTruncate(output.trim(), 200)}`);
-            startupOutput += output;
-
-            if (output.includes('Started DocTransApplication') || output.includes('Tomcat started on port')) {
-                log('Java后端启动成功');
-                resolve();
-            }
-        });
-
-        javaProcess.on('error', (err) => {
-            log(`Java进程启动失败: ${err.message}`);
-            reject(new Error(`Java进程启动失败: ${err.message}\n${isDev ? '请确保已安装Java运行环境' : '便携 JDK 可能损坏，请重新运行安装程序修复'}`));
-        });
-
-        javaProcess.on('exit', (code, signal) => {
-            log(`Java进程退出: code=${code}, signal=${signal}`);
-            if (!isQuitting && code !== 0) {
-                const errorMsg = `Java后端服务意外退出，退出码: ${code}`;
-                dialog.showErrorBox('后端服务异常退出', errorMsg);
-            }
-        });
-
-        setTimeout(() => {
-            resolve();
-        }, 60000);
-    });
-}
-
-// 等待Java后端就绪
-async function waitForBackendReady(maxRetries = 30) {
-    log('等待Java后端就绪...');
-    let retries = 0;
-    while (retries < maxRetries) {
-        try {
-            await new Promise(resolve => setTimeout(resolve, 1000));
-            await new Promise((resolve, reject) => {
-                const req = http.request({
-                    hostname: 'localhost',
-                    port: SERVER_PORT,
-                    path: '/api/license/status',
-                    method: 'GET',
-                    timeout: 2000
-                }, (res) => {
-                    let data = '';
-                    res.on('data', chunk => data += chunk);
-                    res.on('end', () => resolve(data));
-                });
-                req.on('error', reject);
-                req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
-                req.end();
-            });
-            log('Java后端已就绪');
-            return true;
-        } catch (e) {
-            retries++;
-            log(`等待后端就绪... (${retries}/${maxRetries})`);
+        javaArgs.unshift(
+            `-Duser.home=${dataRoot}`,
+            `-Djava.io.tmpdir=${path.join(dataRoot, 'temp')}`
+        );
+        javaArgs.push(
+            `--pdfutil.profile=${path.join(dataRoot, 'upload')}`,
+            `--pdfutil.pdf.dataDir=${path.join(dataRoot, 'data')}`,
+            `--pdfutil.pdf.uploadDir=${path.join(dataRoot, 'upload')}`,
+            `--pdfutil.pdf.outputDir=${path.join(dataRoot, 'output')}`,
+            `--logging.file.name=${path.join(dataRoot, 'logs', 'pdfutil.log')}`,
+            `--pdfutil.pdf.libreofficePath=${libreOfficeExe}`
+        );
+        log(`便携数据目录: ${dataRoot}`);
+        if (!fs.existsSync(libreOfficeExe)) {
+            log('[WARN] 未安装 LibreOffice 可选组件，Office 转 PDF 将不可用');
         }
     }
-    return false;
+
+    // 构建子进程 PATH（只影响后端子进程，不改系统 PATH）
+    // 打包模式只拼安装目录 runtime\ 下的便携依赖；开发模式回退系统查找。
+    const extraPaths = [];
+    const addPathIfExists = (label, dir) => {
+        if (dir && fs.existsSync(dir)) {
+            extraPaths.push(dir);
+            log(`添加 ${label} 到子进程 PATH: ${dir}`);
+            return true;
+        }
+        return false;
+    };
+
+    if (!isDev) {
+        addPathIfExists('JDK', path.join(runtimeDir, 'jdk', 'bin'));
+        addPathIfExists('Python', path.join(runtimeDir, 'python'));
+        addPathIfExists('Poppler', path.join(runtimeDir, 'poppler', 'Library', 'bin'));
+        addPathIfExists('Ghostscript', path.join(runtimeDir, 'ghostscript', 'bin'));
+        addPathIfExists('LibreOffice', path.join(runtimeDir, 'libreoffice', 'program'));
+        addPathIfExists('PaddlePaddle DLL',
+            path.join(runtimeDir, 'python', 'Lib', 'site-packages', 'paddle', 'libs'));
+    } else {
+        addPathIfExists('Poppler',
+            findSubDirPath('C:\\Program Files\\PDFUtil', 'poppler-', path.join('Library', 'bin')));
+        const gsBin = findSubDirPath('C:\\Program Files\\gs', 'gs', 'bin');
+        addPathIfExists('Ghostscript', gsBin);
+        const javaExeForPath = findJavaExe();
+        if (javaExeForPath !== 'java') {
+            addPathIfExists('Java', path.dirname(javaExeForPath));
+        }
+        if (pythonPath !== 'python' && fs.existsSync(pythonPath)) {
+            const pythonDir = path.dirname(pythonPath);
+            addPathIfExists('Python', pythonDir);
+            if (process.platform === 'win32') {
+                addPathIfExists('PaddlePaddle DLL',
+                    path.join(pythonDir, 'Lib', 'site-packages', 'paddle', 'libs'));
+            }
+        }
+    }
+
+    // 构建新 PATH
+    const originalPath = process.env.PATH || '';
+    const newPath = extraPaths.length > 0
+        ? [...extraPaths, originalPath].join(';')
+        : originalPath;
+
+    const env = {
+        ...process.env,
+        'PATH': newPath,
+        'RAPIDOCR_SCRIPT': ocrScriptPath,
+        'RAPIDOCR_SERVICE_SCRIPT': ocrServiceScriptPath,
+        'RAPIDOCR_MODEL_DIR': path.join(modelsPath, 'rapidocr'),
+        'OCR_MODEL_VERSION': process.env.OCR_MODEL_VERSION || 'v6',
+        'PYTHON_PATH': pythonPath,
+        'PYTHONIOENCODING': 'utf-8',
+        'PDFUTIL_LOCAL_TOKEN': LOCAL_TOKEN,
+        'JAVA_TOOL_OPTIONS': '-Dfile.encoding=UTF-8',
+        // 解决 OpenMP 多次加载问题
+        'KMP_DUPLICATE_LIB_OK': 'TRUE',
+        // 打包模式：子进程的家目录/AppData/临时目录一并收进安装目录 data\，
+        // 避免 LibreOffice 配置、Python 缓存等写回 C 盘用户目录。
+        // 内部名 PDFUTIL_LOCAL_TOKEN / X-PDFUtil-Token 保持不变（与后端约定）。
+        ...(!isDev ? {
+            'JAVA_HOME': path.join(runtimeDir, 'jdk'),
+            'LIBREOFFICE_PATH': libreOfficeExe,
+            'PDF_UPLOAD_DIR': path.join(dataRoot, 'upload'),
+            'PDF_OUTPUT_DIR': path.join(dataRoot, 'output'),
+            'HOME': dataRoot,
+            'USERPROFILE': dataRoot,
+            'APPDATA': path.join(dataRoot, 'appdata'),
+            'LOCALAPPDATA': path.join(dataRoot, 'appdata'),
+            'TEMP': path.join(dataRoot, 'temp'),
+            'TMP': path.join(dataRoot, 'temp'),
+        } : {}),
+    };
+
+    if (!isDev && process.platform === 'win32') {
+        // Windows 的 Path/PATH 不区分大小写。只改后端进程自己的环境副本。
+        for (const key of Object.keys(env)) {
+            if (/^(path|pythonhome|pythonpath|java_home|_java_options|jdk_java_options|virtual_env)$/i.test(key)) delete env[key];
+        }
+        const windows = process.env.SystemRoot || 'C:\\Windows';
+        env.PATH = [...extraPaths, path.join(windows, 'System32'), windows].join(';');
+        env.JAVA_HOME = path.join(runtimeDir, 'jdk');
+        env.PYTHONNOUSERSITE = '1';
+        env.PYTHONDONTWRITEBYTECODE = '1';
+    }
+    // Only the public verification key shipped inside app.asar is used here.
+    const keyFile = path.join(__dirname, 'license-public.txt');
+    if (!isDev && fs.existsSync(keyFile)) {
+        env.PDFUTIL_LICENSE_PUBLIC_KEY = fs.readFileSync(keyFile, 'utf8').trim();
+    }
+    const javaExe = findJavaExe();
+    log(`Java路径: ${javaExe}`);
+    javaProcess = spawn(javaExe, javaArgs, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: false,
+        env: env
+    });
+
+    const child = javaProcess;
+    let ready = false;
+    for (const stream of ['stdout', 'stderr']) {
+        child[stream].setEncoding('utf8');
+        child[stream].on('data', output => {
+            log(`[Java ${stream}] ${safeTruncate(output.trim(), 2048)}`);
+        });
+    }
+    child.on('error', error => log('Java 进程错误 ' + error.message));
+    child.on('exit', (code, signal) => {
+        log(`Java 进程退出 code=${code}, signal=${signal}`);
+        if (ready && !isQuitting && code !== 0) {
+            dialog.showErrorBox('后端服务异常退出', `退出码 ${code}，日志见 ${logFilePath}`);
+        }
+    });
+    const licensed = await waitForReady(child, SERVER_PORT, log);
+    ready = true;
+    log('Java 后端已就绪');
+    return licensed;
 }
 
 // 创建登录窗口
@@ -824,11 +724,6 @@ async function handleLogin(event, credentials) {
         event.sender.send('login-success', currentUser);
 
         setTimeout(async () => {
-            if (loginWindow) {
-                loginWindow.close();
-                loginWindow = null;
-            }
-
             const loadingWindow = new BrowserWindow({
                 icon: windowIcon,
                 width: 500,
@@ -842,15 +737,16 @@ async function handleLogin(event, credentials) {
             });
             loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
 
+            if (loginWindow) {
+                loginWindow.close();
+                loginWindow = null;
+            }
+
             try {
                 // 检查Java后端是否已运行，如未运行则启动
                 if (!javaProcess || javaProcess.exitCode !== null) {
                     log('启动Java后端...');
                     await startJavaBackend();
-                    const ready = await waitForBackendReady(30);
-                    if (!ready) {
-                        throw new Error('Java后端启动超时，请检查日志');
-                    }
                 } else {
                     log('Java后端已在运行，跳过启动');
                 }
@@ -863,7 +759,12 @@ async function handleLogin(event, credentials) {
             } catch (err) {
                 log(`启动失败: ${err.message}`);
                 loadingWindow.close();
-                dialog.showErrorBox('启动失败', `${err.message}`);
+                const result = await dialog.showMessageBox({
+            type: 'error', title: '档通启动失败', message: err.message,
+            detail: '启动日志保存在 ' + logFilePath,
+            buttons: ['打开日志目录', '退出'], cancelId: 1
+        });
+        if (result.response === 0) shell.showItemInFolder(logFilePath);
                 app.quit();
             }
         }, 500);
@@ -1350,14 +1251,13 @@ ipcMain.on('license-validated', async () => {
     log('授权验证成功');
     isLicensed = true;
 
+    createLoginWindow();
     // 关闭授权窗口
     if (licenseWindow) {
         licenseWindow.close();
         licenseWindow = null;
     }
 
-    // 显示登录窗口
-    createLoginWindow();
 });
 
 ipcMain.on('exit-app', () => {
@@ -1389,28 +1289,23 @@ app.whenReady().then(async () => {
 
         loadingWindow.loadFile(path.join(__dirname, 'src', 'loading.html'));
 
-        await startJavaBackend();
-
-        const backendReady = await waitForBackendReady(30);
-        if (!backendReady) {
-            throw new Error('Java后端启动超时，请检查日志');
-        }
-
-        // 检查授权状态
-        const licensed = await checkLicense();
-        loadingWindow.close();
-
-        if (licensed) {
+        isLicensed = await startJavaBackend();
+        if (isLicensed) {
             log('设备已授权，显示登录窗口');
             createLoginWindow();
         } else {
             log('设备未授权，显示授权窗口');
             createLicenseWindow();
         }
-
+        loadingWindow.close();
     } catch (err) {
         log(`启动失败: ${err.message}`);
-        dialog.showErrorBox('启动失败', `${err.message}`);
+        const result = await dialog.showMessageBox({
+            type: 'error', title: '档通启动失败', message: err.message,
+            detail: '启动日志保存在 ' + logFilePath,
+            buttons: ['打开日志目录', '退出'], cancelId: 1
+        });
+        if (result.response === 0) shell.showItemInFolder(logFilePath);
         app.quit();
     }
 });
