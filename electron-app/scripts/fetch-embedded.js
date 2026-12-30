@@ -118,16 +118,7 @@ function magicOk(filePath, magic) {
 function valid(file, artifact, cached = true) {
   if (!fileOk(file, artifact.minBytes) || !magicOk(file, artifact.magic)) return false;
   if (!artifact.sha256) return true;
-  const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
-  const fd = fs.openSync(file, 'r');
-  try {
-    let n;
-    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, n));
-  } finally {
-    fs.closeSync(fd);
-  }
-  const digest = hash.digest('hex');
+  const digest = sha256(file);
   return digest === artifact.sha256 || (cached && digest === artifact.legacySha256);
 }
 
@@ -238,6 +229,77 @@ async function fetchGhostscriptPortable(force) {
   console.log('[完成] ghostscript-portable/ 便携目录树就绪');
 }
 
+const MODEL_FILES = ['ch_PP-OCRv6_medium_det_infer.onnx', 'ch_PP-OCRv6_medium_rec_infer.onnx',
+  'ch_ppocr_mobile_v2.0_cls_infer.onnx', 'ppocr_keys_v6.txt'];
+const FONT_FILES = ['Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'MaterialSymbolsOutlined.ttf'];
+
+function sha256(file) {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, 'r');
+  try {
+    let n;
+    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+// Read committed blobs even when the working index is missing entries. Never reset the index.
+function restoreAssets(root = path.resolve(APP_DIR, '..')) {
+  function git(...args) {
+    const r = spawnSync('git', args, {cwd:root, encoding:'utf8'});
+    if (r.status !== 0) throw new Error(r.error?.message || r.stderr);
+    return r.stdout;
+  }
+  if (!fs.existsSync(path.join(root, '.git'))) return;
+  const ref = git('rev-parse', 'HEAD').trim();
+  const wheels = git('ls-tree', '-r', '--name-only', ref, '--', 'electron-app/deploy-package')
+    .split(/\r?\n/).filter(f => f.endsWith('.whl'));
+  const pending = [];
+  for (const name of [...wheels, ...MODEL_FILES.map(n => 'models/rapidocr/' + n),
+    ...FONT_FILES.map(n => 'electron-app/src/assets/fonts/' + n)]) {
+    const dest = path.join(root, name);
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 0) {
+      if (fs.statSync(dest).size > 1024 || !fs.readFileSync(dest,'utf8').startsWith('version https://git-lfs.github.com/spec/v1')) continue;
+    }
+    const blob = git('show', ref + ':' + name);
+    const match = blob.match(/^version https:\/\/git-lfs.github.com\/spec\/v1\noid sha256:([a-f0-9]{64})\nsize (\d+)\n?$/);
+    if (!match && !name.endsWith('.txt')) throw new Error('无法识别 Git LFS 记录 ' + name);
+    pending.push({name, dest, blob, match});
+  }
+  if (!pending.length) return;
+  const files = pending.filter(item => item.match).map(item => item.name);
+  if (files.length) {
+    console.log('[恢复] 从 Git LFS 缓存或远端提取 ' + files.length + ' 个文件');
+    const result = spawnSync('git', ['lfs','fetch','--include=' + files.join(','),'--exclude=', 'origin', ref],
+      {cwd:root, stdio:'inherit'});
+    if (result.status !== 0) console.warn('批量获取未完成，将逐个从缓存或 Git LFS 恢复');
+  }
+  for (const {name,dest,blob,match} of pending) {
+    fs.mkdirSync(path.dirname(dest), {recursive:true});
+    const temp = dest + '.' + process.pid + '.tmp';
+    try {
+      if (match) {
+        const fd = fs.openSync(temp,'wx');
+        try {
+          const result = spawnSync('git', ['lfs','smudge','--',name], {
+            cwd:root, input:blob, stdio:['pipe',fd,'inherit'],
+            env:{...process.env, GIT_LFS_SKIP_SMUDGE:'0'}
+          });
+          if (result.status !== 0) throw new Error('Git LFS 无法恢复 ' + name);
+        } finally { fs.closeSync(fd); }
+        if (fs.statSync(temp).size !== Number(match[2]) || sha256(temp) !== match[1]) {
+          throw new Error('Git LFS 文件大小或 SHA-256 不匹配 ' + name);
+        }
+      } else fs.writeFileSync(temp,blob,{flag:'wx'});
+      fs.renameSync(temp,dest);
+    } finally { fs.rmSync(temp,{force:true}); }
+  }
+  console.log('[完成] 已恢复 ' + pending.length + ' 个构建资源');
+}
+
 function checkWheels(problems) {
   let wheels = [];
   try {
@@ -281,11 +343,10 @@ function collectProblems() {
   }
   checkWheels(problems);
   const models = path.join(APP_DIR, '..', 'models', 'rapidocr');
-  for (const name of ['ch_PP-OCRv6_medium_det_infer.onnx', 'ch_PP-OCRv6_medium_rec_infer.onnx',
-    'ch_ppocr_mobile_v2.0_cls_infer.onnx', 'ppocr_keys_v6.txt']) {
+  for (const name of MODEL_FILES) {
     if (!fileOk(path.join(models, name), 1024)) problems.push('OCR 模型或字典缺失: ' + name);
   }
-  for (const name of ['Inter-Regular.ttf', 'Inter-Bold.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'MaterialSymbolsOutlined.ttf']) {
+  for (const name of FONT_FILES) {
     if (!fileOk(path.join(APP_DIR, 'src', 'assets', 'fonts', name), 1024)) problems.push('字体缺失: ' + name);
   }
   if (fileOk(JAR_PATH, 1024)) {
@@ -305,6 +366,7 @@ async function main() {
       await fetchArtifact(artifact, opts.force);
     }
     await fetchGhostscriptPortable(opts.force);
+    restoreAssets();
   }
 
   const { problems } = collectProblems();
@@ -317,7 +379,7 @@ async function main() {
   console.log(opts.check ? '[通过] 离线依赖完整，可以构建。' : '[通过] 离线依赖已备齐，可以构建。');
 }
 
-module.exports = {fetchArtifact, ensure7z};
+module.exports = {fetchArtifact, ensure7z, restoreAssets};
 if (require.main === module) main().catch((err) => {
   console.error(`[失败] ${err.message}`);
   process.exit(1);
