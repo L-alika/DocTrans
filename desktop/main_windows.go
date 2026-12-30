@@ -4,6 +4,7 @@ import (
 	"context"
 	"doctrans/desktop/internal/core"
 	"embed"
+	"errors"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -13,12 +14,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 )
 
 //go:embed all:dist
 var bundle embed.FS
 
 type App struct {
+	busy  atomic.Bool
 	ctx   context.Context
 	queue *core.Queue
 	scan  *core.Scanner
@@ -51,6 +54,22 @@ func (a *App) Control(id int, action string) error { return a.queue.Control(id, 
 func (a *App) ClearCache()                         { a.scan.Clear() }
 func (a *App) Settings() (core.Settings, error)    { return core.Load(a.dir) }
 func (a *App) Save(v core.Settings) error          { return core.Save(a.dir, v) }
+func (a *App) Move(id, index, delta int) error     { return a.queue.Move(id, index, delta) }
+func (a *App) Convert(id int, op string) (core.Result, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.Result{}, errors.New("已有处理任务运行中")
+	}
+	defer a.busy.Store(false)
+	items, err := a.queue.Inputs(id)
+	if err != nil {
+		return core.Result{}, err
+	}
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.Result{}, err
+	}
+	return core.Convert(items, op, dir, func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) })
+}
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -66,7 +85,7 @@ func main() {
 	}
 	a := &App{dir: dir, queue: core.NewQueue(), scan: &core.Scanner{DataDir: dir}}
 	err = wails.Run(&options.App{
-		Title: "档通 DocTrans · 文件预检", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
+		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
 		AssetServer:        &assetserver.Options{Assets: assets},
 		Windows:            &windows.Options{WebviewUserDataPath: filepath.Join(dir, "webview")},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9a6689ca-82a7-4b36-ba4f-9f859c0a56c0"},
@@ -81,6 +100,13 @@ func main() {
 				}
 				runtime.EventsEmit(ctx, "scan-added", id)
 			})
+		},
+		OnBeforeClose: func(ctx context.Context) bool {
+			if a.busy.Load() {
+				runtime.EventsEmit(ctx, "pdf-step", "处理完成后即可关闭窗口")
+				return true
+			}
+			return false
 		},
 		Bind: []interface{}{a},
 	})

@@ -7,6 +7,8 @@ export type Task = {
 }
 export type Row = {Path:string;Kind:string;Size:number;Detail:string}
 interface Bridge {
+  Convert(id:number,op:string):Promise<{Dir:string;Message:string;Pages:number;Bytes:number}>
+  Move(id:number,index:number,delta:number):Promise<void>
   Pick(folder:boolean):Promise<number>
   Tasks():Promise<Task[]>
   Control(id:number,action:string):Promise<void>

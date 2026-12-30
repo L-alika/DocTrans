@@ -14,9 +14,9 @@ try {
     go test ./internal/...
     if ($LASTEXITCODE) { throw 'Tests failed' }
     New-Item -ItemType Directory -Force out | Out-Null
-    go build -trimpath -buildvcs=false -tags 'desktop,production,wv2runtime.error' -ldflags '-H windowsgui -s -w' -o out/DocTrans-Scan-x64.exe .
+    go build -trimpath -buildvcs=false -tags 'desktop,production,wv2runtime.error' -ldflags '-H windowsgui -s -w' -o out/DocTrans-PDF-x64.exe .
     if ($LASTEXITCODE) { throw 'Build failed' }
-    Get-FileHash out/DocTrans-Scan-x64.exe
+    Get-FileHash out/DocTrans-PDF-x64.exe
 } finally {
     Pop-Location
 }

@@ -1,16 +1,35 @@
 <script setup lang="ts">
 import {computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft} from 'lucide-vue-next'
-import {desktop,presets,type Task,type Row,type Settings} from './bridge'
-import quick from './quick.svg'
-import hd from './hd.svg'
-import archive from './archive.svg'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings} from './bridge'
 const api=desktop!
-const modes=[
- {image:quick,title:'快速转换',desc:'直接生成 PDF，跳过文字识别'},
- {image:hd,title:'高清转换',desc:'扫描件识别为可搜索 PDF'},
- {image:archive,title:'档案专业',desc:'归档与质量检查'}
+const tools=[
+ {id:'images',icon:Images,title:'图片转 PDF',desc:'JPG、PNG 合成一份文档'},
+ {id:'merge',icon:Combine,title:'合并 PDF',desc:'按列表顺序合并多份 PDF'},
+ {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
+ {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'}
 ]
+const active=ref(tools[0]), busy=ref(false), progress=ref(''), result=ref('')
+const reason=computed(()=>{
+ const t=task.value
+ if(!t||t.Status!=='done'||!t.Count)return '请先完成文件扫描'
+ if(active.value.id==='images')return t.ByKind['图片']===t.Count?'':'请单独添加 JPG 或 PNG'
+ if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
+ return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
+})
+async function convert(){
+ if(busy.value||reason.value)return
+ busy.value=true;progress.value='请选择保存位置';note.value='';result.value=''
+ try{
+  const r=await api.Convert(selected.value,active.value.id)
+  result.value=r.Dir?[r.Message,r.Pages+' 页',size(r.Bytes),r.Dir].filter(Boolean).join(' · '):r.Message
+ }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
+}
+async function move(index:number,delta:number){
+ const id=selected.value
+ try{await api.Move(id,index,delta);if(id===selected.value)select(id,Math.floor((index+delta)/100)*100)}catch(e){fail(e)}
+}
+let stopStep:()=>void
 const labels={queued:'等待中',running:'扫描中',paused:'已暂停',done:'扫描结束',cancelled:'已取消'}
 const pref=ref<Settings>({Mode:'quick',Dark:false})
 const tasks=ref<Task[]>([]), rows=ref<Row[]>([])
@@ -52,6 +71,7 @@ function update(change:Partial<Settings>){
 onMounted(async()=>{
  const rt=window.runtime
  if(rt){
+   stopStep=rt.EventsOn('pdf-step',s=>progress.value=s)
    stopDrop=rt.EventsOn('scan-added',id=>select(id))
    stopError=rt.EventsOn('scan-error',fail)
    rt.OnFileDrop(()=>{},false)
@@ -60,7 +80,7 @@ onMounted(async()=>{
  try{update(await api.Settings());ready.value=true}catch(e){fail(e)}
  await refresh()
 })
-onUnmounted(()=>{clearInterval(timer);stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
+onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
 </script>
 <template>
 <header><strong><i><ArrowRightLeft/></i>档通 <small>DocTrans</small></strong>
@@ -68,20 +88,21 @@ onUnmounted(()=>{clearInterval(timer);stopDrop?.();stopError?.();window.runtime?
 <button class="icon" aria-label="切换主题" @click="update({Dark:!pref.Dark})"><Sun v-if="pref.Dark"/><Moon v-else/></button>
 </header>
 <main class="native"><section>
-<div class="tab">文件预检</div>
+<div class="tab">PDF 工具</div>
 <div class="paper">
 <div class="covers" :class="{compact:task}">
-<button v-for="(m,i) in modes" :key="m.title" @click="update({Mode:presets[i]})" :aria-pressed="pref.Mode===presets[i]">
-<Check v-if="pref.Mode===presets[i]" class="check" :size="16"/>
-<img :src="m.image" alt=""/><b>{{m.title}}</b><span v-if="!task">{{m.desc}}</span>
+<button v-for="m in tools" :disabled="busy" :key="m.title" @click="active=m" :aria-pressed="active.id===m.id">
+<Check v-if="active.id===m.id" class="check" :size="16"/>
+<component :is="m.icon" class="art" :size="task?22:36"/><b>{{m.title}}</b><span v-if="!task">{{m.desc}}</span>
 </button>
 </div>
 <div class="actions">
 <button class="primary" @click="pick(false)"><Plus/>选择文件</button>
 <button @click="pick(true)"><FolderOpen/>选择文件夹</button>
 </div>
-<p class="hint">支持拖入文件或目录 · 当前仅扫描和统计，转换模式只保存偏好</p>
-<p role="status">{{note}}</p>
+<p class="hint">可拖入文件或文件夹 · 每批单独处理，原文件不变</p>
+<p role="status" class="path">{{busy?progress:note}}</p>
+<p v-if="result" class="path result">{{result}}</p>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
 <div class="summary">
@@ -91,7 +112,10 @@ onUnmounted(()=>{clearInterval(timer);stopDrop?.();stopError?.();window.runtime?
 </div>
 <p v-if="task.Errors" class="path">最近无法读取 {{task.LastError}}</p>
 <div class="list">
-<div v-for="row in rows" :key="row.Path"><small>{{row.Kind}}</small><span :title="row.Path">{{row.Path}}</span>{{row.Detail}} · {{size(row.Size)}}</div>
+<div v-for="(row,i) in rows" :key="row.Path"><template v-if="task.Status==='done' && task.Count>1 && ['images','merge'].includes(active.id)">
+<button class="shift" aria-label="上移" :disabled="busy||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
+<button class="shift" aria-label="下移" :disabled="busy||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
+</template><small>{{offset+i+1}} · {{row.Kind}}</small><span :title="row.Path">{{row.Path}}</span>{{row.Detail}} · {{size(row.Size)}}</div>
 </div>
 <div class="actions">
 <button v-if="offset" @click="select(selected,offset-100)">上一页</button>
@@ -100,22 +124,31 @@ onUnmounted(()=>{clearInterval(timer);stopDrop?.();stopError?.();window.runtime?
 <button v-if="task.Status==='running'" @click="control('pause')">暂停</button>
 <button v-if="task.Status==='paused'" @click="control('resume')">继续</button>
 <button v-if="['running','paused','queued'].includes(task.Status)" @click="control('cancel')">取消任务</button>
-<button v-else @click="control('remove')">移除记录</button>
+<button v-else :disabled="busy" @click="control('remove')">移除记录</button>
+<template v-if="task.Status==='done'">
+<span v-if="reason" class="hint">{{reason}}</span>
+<button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':'开始'+active.title}}</button>
+</template>
 </div>
 </template>
 </div>
 </section></main>
-<footer>Go 桌面测试版 · 文件仅在本机读取</footer>
+<footer>Go 桌面测试版 · 本地处理 · 输出至新文件夹</footer>
 </template>
 <style scoped>
 .native{grid-template-columns:minmax(0,1fr)}
 section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
 .paper{border-radius:0 16px 16px;padding:28px}
-.covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
+.covers{max-width:none;grid-template-columns:repeat(4,minmax(0,1fr))}
 .covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
-.covers img{width:100%;height:clamp(96px,16vh,155px)}
+.art{color:var(--red)}
 .compact button{flex-direction:row;padding:8px}
-.compact img{width:60px;height:50px}
+.compact .art{margin:0}
+.compact .check{display:none}
+.shift{min-height:28px;padding:0 4px}
+button:disabled{opacity:.45;cursor:default}
+.result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}
+@media(max-width:900px){.covers{gap:9px}.covers b{font-size:16px}.covers span{font-size:12px}}
 .compact b{font-size:15px}
 nav,.summary{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:13px}
 nav{overflow:auto;padding-bottom:6px}

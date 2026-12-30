@@ -165,3 +165,39 @@ func (q *Queue) Close() {
 	}
 	close(q.pending)
 }
+
+// Inputs returns a stable copy in the order displayed by the desktop.
+func (q *Queue) Inputs(id int) ([]File, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.state.ID != id {
+			continue
+		}
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.state.Status != "done" || len(j.files) == 0 {
+			break
+		}
+		return slices.Clone(j.files), nil
+	}
+	return nil, errors.New("请先完成文件扫描")
+}
+
+func (q *Queue) Move(id, index, delta int) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.state.ID != id {
+			continue
+		}
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if j.state.Status != "done" || index < 0 || index >= len(j.files) || (delta != 1 && delta != -1) || index+delta < 0 || index+delta >= len(j.files) {
+			break
+		}
+		j.files[index], j.files[index+delta] = j.files[index+delta], j.files[index]
+		return nil
+	}
+	return errors.New("无法调整此项顺序")
+}
