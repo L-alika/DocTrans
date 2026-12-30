@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus} from './bridge'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table} from 'lucide-vue-next'
+import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus,type QcOptions,type QcReport,type TableOptions,type TableResult} from './bridge'
+import ArchivePanel from './ArchivePanel.vue'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -15,7 +16,10 @@ const tools=[
  {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'},
  {id:'ocr',icon:ScanText,title:'OCR 双层 PDF',desc:'图片/PDF 识别生成可搜索 PDF'},
  {id:'ofd',icon:FileArchive,title:'OFD 输出',desc:'图片/PDF 生成单层或双层 OFD'},
- {id:'office',icon:FileSpreadsheet,title:'Office 转换',desc:'Word/Excel/PPT 转 PDF 或 OFD'}
+ {id:'office',icon:FileSpreadsheet,title:'Office 转换',desc:'Word/Excel/PPT 转 PDF 或 OFD'},
+ {id:'qc',icon:ClipboardCheck,title:'转换前质检',desc:'DPI、空白页、模糊检测报告'},
+ {id:'archive',icon:Archive,title:'档案著录',desc:'元数据模板、批量著录、档号规则'},
+ {id:'table',icon:Table,title:'表格识别',desc:'OCR 表格转 Excel/CSV'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
 const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
@@ -23,6 +27,10 @@ const ocrStatus=ref<OcrStatus|null>(null)
 const ofdOpts=ref<OfdOptions>({Mode:'double',DPI:300,Deskew:true})
 const officeOpts=ref<OfficeOptions>({Output:'pdf',Deskew:true})
 const officeStatus=ref<OfficeStatus|null>(null)
+const qcOpts=ref<QcOptions>({DpiWarn:200,DpiFail:150,BlankPercent:0.1,NearBlankPercent:1,BlurWarn:500,BlurFail:100,MaxPages:100})
+const qcReport=ref<QcReport|null>(null)
+const tableOpts=ref<TableOptions>({Format:'xlsx',Deskew:true})
+const tableResult=ref<TableResult|null>(null)
 const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const reason=computed(()=>{
  const t=task.value
@@ -42,6 +50,12 @@ const reason=computed(()=>{
    if(officeOpts.value.Output==='ofd-double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
    return t.ByKind.Office===t.Count?'':'请单独添加 Office 文档'
  }
+ if(active.value.id==='archive')return ''
+ if(active.value.id==='qc')return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
+ if(active.value.id==='table'){
+   if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
+   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
+ }
  if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
  return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
 })
@@ -49,7 +63,16 @@ async function convert(){
  if(busy.value||reason.value)return
  if(['pages','raster'].includes(active.value.id)){editor.value=selected.value;return}
  busy.value=true;progress.value='请选择保存位置';note.value='';result.value=''
+ qcReport.value=null;tableResult.value=null
  try{
+  if(active.value.id==='qc'){
+   const r=await api.RunQc(selected.value,{...qcOpts.value})
+   qcReport.value=r;result.value=r.Message+' · 报告：'+r.Dir;return
+  }
+  if(active.value.id==='table'){
+   const r=await api.RunTable(selected.value,{...tableOpts.value})
+   tableResult.value=r;result.value=r.Message+' · '+r.Dir;return
+  }
   const r=active.value.id==='process'
    ? await api.ProcessImages(selected.value,{...imageOpts.value})
    : active.value.id==='ocr'
@@ -192,6 +215,37 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <label class="check"><input type="checkbox" v-model="officeOpts.Deskew" :disabled="busy||officeOpts.Output!=='ofd-double'">自动纠偏</label>
 <span class="hint">{{officeStatus?officeStatus.Message:'正在检查 LibreOffice…'}}</span>
 </div>
+<div v-if="active.id==='qc'" class="image-opts">
+<label>DPI 警告线<input type="number" min="1" v-model.number="qcOpts.DpiWarn" :disabled="busy"></label>
+<label>DPI 不合格线<input type="number" min="1" v-model.number="qcOpts.DpiFail" :disabled="busy"></label>
+<label>空白页 %<input type="number" min="0" step="0.1" v-model.number="qcOpts.BlankPercent" :disabled="busy"></label>
+<label>近空白 %<input type="number" min="0" step="0.1" v-model.number="qcOpts.NearBlankPercent" :disabled="busy"></label>
+<label>模糊警告线<input type="number" min="0" v-model.number="qcOpts.BlurWarn" :disabled="busy"></label>
+<label>模糊不合格线<input type="number" min="0" v-model.number="qcOpts.BlurFail" :disabled="busy"></label>
+<span class="hint">低于阈值判警告/不合格；报告导出为 CSV，原文件不变</span>
+</div>
+<div v-if="active.id==='table'" class="image-opts">
+<label>导出格式<select v-model="tableOpts.Format" :disabled="busy">
+<option value="xlsx">Excel（每页一个工作表）</option><option value="csv">CSV</option></select></label>
+<label class="check"><input type="checkbox" v-model="tableOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
+<span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
+</div>
+<ArchivePanel v-if="active.id==='archive'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0" :busy="busy" @busy="busy=$event"/>
+<div v-if="qcReport" class="report">
+<template v-for="f in qcReport.Files" :key="f.Path">
+<div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
+<span v-for="c in f.Checks.filter(c=>c.Status!=='PASS')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
+</template>
+<div v-if="qcReport.Pass===qcReport.Total">全部通过</div>
+</div>
+<div v-if="tableResult&&tableResult.Preview.length" class="report">
+<template v-for="sheet in tableResult.Preview" :key="sheet.Name">
+<b>{{sheet.Name}}</b>
+<table class="preview"><tbody>
+<tr v-for="(row,i) in sheet.Rows" :key="i"><td v-for="(cell,j) in row" :key="j">{{cell}}</td></tr>
+</tbody></table>
+</template>
+</div>
 <template v-if="task">
 <nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
 <div class="summary">
@@ -215,9 +269,10 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <button v-if="['running','paused','queued'].includes(task.Status)" @click="control('cancel')">取消任务</button>
 <button v-else :disabled="busy" @click="control('remove')">移除记录</button>
 <template v-if="task.Status==='done'">
-<span v-if="reason" class="hint">{{reason}}</span>
+<span v-if="active.id==='archive'" class="hint">在上方档案著录面板操作</span>
+<span v-else-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
-<button v-if="busy&&['process','ocr','ofd','office'].includes(active.id)" @click="cancelProcess">取消处理</button>
+<button v-if="busy&&['process','ocr','ofd','office','qc','table'].includes(active.id)" @click="cancelProcess">取消处理</button>
 </template>
 </div>
 </template>
@@ -242,6 +297,9 @@ button:disabled{opacity:.45;cursor:default}
 .image-opts label{display:flex;flex-direction:column;gap:4px;color:var(--muted)}
 .image-opts label.check{flex-direction:row;align-items:center;color:var(--ink);padding-bottom:8px}
 .image-opts input[type=number],.image-opts select{min-height:36px;padding:0 8px;border:1px solid var(--border,#ccc);border-radius:8px;background:transparent;color:var(--ink);width:96px}
+.report{margin-top:14px;font-size:13px;max-height:34vh;overflow:auto;text-align:left}
+.preview{border-collapse:collapse;margin:6px 0 12px}
+.preview td{border:1px solid var(--border,#ccc);padding:3px 8px;white-space:nowrap}
 .result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}
 @media(max-width:1040px){.covers{gap:9px}.covers b{font-size:16px}.covers span{display:none}.compact .art{display:none}.covers .check{right:4px;top:4px}}
 .compact b{font-size:14px;white-space:nowrap}

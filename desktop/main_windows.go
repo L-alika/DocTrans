@@ -173,6 +173,113 @@ func (a *App) RunOffice(id int, opts core.OfficeOptions) (core.Result, error) {
 		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
 		func() bool { return a.cancel.Load() })
 }
+
+// ---- stage 8: archive business ----
+
+func (a *App) RunQc(id int, opts core.QcOptions) (core.QcReport, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.QcReport{}, errors.New("已有处理任务运行中")
+	}
+	defer a.busy.Store(false)
+	a.cancel.Store(false)
+	items, err := a.queue.Inputs(id)
+	if err != nil {
+		return core.QcReport{}, err
+	}
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择质检报告保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.QcReport{}, err
+	}
+	return core.RunQc(items, opts, dir,
+		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
+		func() bool { return a.cancel.Load() })
+}
+func (a *App) ArchiveTemplates() ([]core.MetaTemplate, error) {
+	return core.ArchiveTemplates(a.dir)
+}
+func (a *App) SaveArchiveTemplate(t core.MetaTemplate) (core.MetaTemplate, error) {
+	return core.SaveArchiveTemplate(a.dir, t)
+}
+func (a *App) DeleteArchiveTemplate(id string) error {
+	return core.DeleteArchiveTemplate(a.dir, id)
+}
+func (a *App) ArchiveRecords(templateID string) ([]core.MetaRecord, error) {
+	return core.ArchiveRecords(a.dir, templateID)
+}
+func (a *App) SaveArchiveRecord(docID, fileName, templateID string, values map[string]string) (core.MetaRecord, error) {
+	rec, _, err := core.SaveArchiveRecord(a.dir, docID, fileName, templateID, values)
+	return rec, err
+}
+func (a *App) DeleteArchiveRecord(docID string) error {
+	return core.DeleteArchiveRecord(a.dir, docID)
+}
+func (a *App) ValidateArchive(templateID string) ([]core.MetaIssue, error) {
+	return core.ValidateArchive(a.dir, templateID)
+}
+func (a *App) ApplyMetadata(id int, templateID string, common map[string]string, pattern string, overwrite bool) (core.ApplyResult, error) {
+	items, err := a.queue.Inputs(id)
+	if err != nil {
+		return core.ApplyResult{}, err
+	}
+	return core.ApplyMetadata(a.dir, templateID, items, common, pattern, overwrite)
+}
+func (a *App) ExportCatalog(templateID, format string) (core.Result, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择目录导出位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.Result{}, err
+	}
+	return core.ExportCatalog(a.dir, templateID, format, dir)
+}
+func (a *App) ImportCatalog(id int, templateID string) (core.ImportResult, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "选择要导入的档案目录（CSV 或 Excel）",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "档案目录 (*.csv;*.xlsx)", Pattern: "*.csv;*.xlsx"},
+		},
+	})
+	if err != nil || path == "" {
+		return core.ImportResult{}, err
+	}
+	var items []core.File
+	if id > 0 {
+		items, _ = a.queue.Inputs(id) // batch matching is best-effort
+	}
+	return core.ImportCatalog(a.dir, templateID, path, items)
+}
+func (a *App) DefaultArchiveRule() core.ArchiveRule { return core.DefaultArchiveRule() }
+func (a *App) PreviewArchiveNumbers(rule core.ArchiveRule, count int) (core.ArchivePreview, error) {
+	return core.PreviewArchiveNumbers(rule, count)
+}
+func (a *App) CreateArchiveFolders(rule core.ArchiveRule, count int) (core.Result, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择档号文件夹创建位置", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.Result{}, err
+	}
+	return core.CreateArchiveFolders(rule, count, dir)
+}
+func (a *App) RunTable(id int, opts core.TableOptions) (core.TableResult, error) {
+	if !a.busy.CompareAndSwap(false, true) {
+		return core.TableResult{}, errors.New("已有处理任务运行中")
+	}
+	defer a.busy.Store(false)
+	a.cancel.Store(false)
+	items, err := a.queue.Inputs(id)
+	if err != nil {
+		return core.TableResult{}, err
+	}
+	engine, err := core.StartOcrEngine()
+	if err != nil {
+		return core.TableResult{}, err
+	}
+	defer engine.Close()
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择保存位置，将自动创建结果文件夹", CanCreateDirectories: true})
+	if err != nil || dir == "" {
+		return core.TableResult{}, err
+	}
+	return core.RunTable(items, opts, dir, engine,
+		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) },
+		func() bool { return a.cancel.Load() })
+}
 func (a *App) ExportPages(id int, version string, edits []core.Edit) (core.Result, error) {
 	if !a.busy.CompareAndSwap(false, true) {
 		return core.Result{}, errors.New("请等待当前操作完成")

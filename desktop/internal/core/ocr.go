@@ -483,6 +483,7 @@ func ocrPdfFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string,
 	if err != nil {
 		return nil, fmt.Errorf("提取 PDF 页图失败：%w", err)
 	}
+	extracted = reorderExtractedImages(extracted, len(dims))
 	pages := make([]ocrPage, 0, len(dims))
 	for i, dim := range dims {
 		if cancelled != nil && cancelled() {
@@ -502,11 +503,12 @@ func ocrPdfFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string,
 				if err != nil {
 					continue
 				}
-				if best == nil || img.Width*img.Height > best.w*best.h {
+				w, h := embeddedImageDims(data, img.Width, img.Height)
+				if best == nil || w*h > best.w*best.h {
 					best = &struct {
 						data []byte
 						w, h int
-					}{data, img.Width, img.Height}
+					}{data, w, h}
 				}
 			}
 		}

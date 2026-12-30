@@ -245,6 +245,7 @@ func extractPdfImages(file File, step func(string), cancelled func() bool) ([]pd
 	if err != nil {
 		return nil, fmt.Errorf("提取 PDF 页图失败：%w", err)
 	}
+	extracted = reorderExtractedImages(extracted, len(dims))
 	pages := make([]pdfPageImage, 0, len(dims))
 	for i, dim := range dims {
 		if cancelled != nil && cancelled() {
@@ -262,8 +263,9 @@ func extractPdfImages(file File, step func(string), cancelled func() bool) ([]pd
 				if err != nil {
 					continue
 				}
-				if bestData == nil || img.Width*img.Height > bestW*bestH {
-					bestData, bestW, bestH = data, img.Width, img.Height
+				w, h := embeddedImageDims(data, img.Width, img.Height)
+				if bestData == nil || w*h > bestW*bestH {
+					bestData, bestW, bestH = data, w, h
 				}
 			}
 		}
