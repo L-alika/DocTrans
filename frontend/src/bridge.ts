@@ -63,7 +63,34 @@ export type FulltextStats = {Docs:number; Pages:number; Chars:number}
 export type IndexResult = {Indexed:number; Skipped:number; Failed:number; Removed:number; Message:string; Errors:string[]|null}
 export type SearchHit = {Path:string; Name:string; Page:number; Snippet:string; MatchStart:number; MatchLength:number; Count:number}
 export type SearchResult = {Hits:SearchHit[]; Total:number; Message:string}
+export type LicenseStatus = {
+  State:string; MachineCode:string; MacAddress:string; Version:string
+  ExpiresAt:string; DaysLeft:number; TrialDaysLeft:number
+  Features:string[]|null; Restricted:boolean; Message:string
+}
+export type UpdateConfig = {ManifestURL:string}
+export type UpdateInfo = {
+  CurrentVersion:string; LatestVersion:string; HasUpdate:boolean
+  URL:string; SHA256:string; Notes:string; PublishedAt:string; Message:string
+}
+export type LegacyCandidate = {Path:string; Found:string[]}
+export type MigrationEntry = {Source:string; Dest:string; Action:string; Bytes:number; Note:string}
+export type MigrationReport = {
+  SourceRoot:string; DryRun:boolean; Entries:MigrationEntry[]|null
+  Copied:number; Skipped:number; Errors:number; Message:string
+}
 interface Bridge {
+  LicenseStatus():Promise<LicenseStatus>
+  ActivateLicense(code:string):Promise<LicenseStatus>
+  ImportLicenseFile():Promise<LicenseStatus>
+  DeactivateLicense():Promise<LicenseStatus>
+  AppVersion():Promise<string>
+  UpdateConfig():Promise<UpdateConfig>
+  SaveUpdateConfig(cfg:UpdateConfig):Promise<void>
+  CheckUpdate():Promise<UpdateInfo>
+  DownloadUpdate():Promise<string>
+  LegacyCandidates():Promise<LegacyCandidate[]>
+  MigrateLegacy(sourceRoot:string,dryRun:boolean):Promise<MigrationReport>
   BeginImages(id:number,version:string,format:string,dpi:number,count:number):Promise<boolean>
   SaveImage(seq:number,encoded:string):Promise<void>
   EndImages(commit:boolean):Promise<string>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table,ListTodo} from 'lucide-vue-next'
+import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table,ListTodo,KeyRound} from 'lucide-vue-next'
 import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus,type QcOptions,type QcReport,type TableOptions,type BatchSpec} from './bridge'
 import ArchivePanel from './ArchivePanel.vue'
 import TaskPanel from './TaskPanel.vue'
+import ReleasePanel from './ReleasePanel.vue'
 const api=desktop!
 const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
 const editor=ref(0)
@@ -21,7 +22,8 @@ const tools=[
  {id:'qc',icon:ClipboardCheck,title:'转换前质检',desc:'DPI、空白页、模糊检测报告'},
  {id:'archive',icon:Archive,title:'档案著录',desc:'元数据模板、批量著录、档号规则'},
  {id:'table',icon:Table,title:'表格识别',desc:'OCR 表格转 Excel/CSV'},
- {id:'tasks',icon:ListTodo,title:'任务中心',desc:'任务续跑、文件夹监控、全文检索'}
+ {id:'tasks',icon:ListTodo,title:'任务中心',desc:'任务续跑、文件夹监控、全文检索'},
+ {id:'release',icon:KeyRound,title:'授权与更新',desc:'授权激活、检查更新、旧版迁移'}
 ]
 const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
 const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
@@ -51,7 +53,7 @@ const reason=computed(()=>{
    if(officeOpts.value.Output==='ofd-double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
    return t.ByKind.Office===t.Count?'':'请单独添加 Office 文档'
  }
- if(active.value.id==='archive'||active.value.id==='tasks')return ''
+ if(active.value.id==='archive'||active.value.id==='tasks'||active.value.id==='release')return ''
  if(active.value.id==='qc')return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
  if(active.value.id==='table'){
    if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
@@ -234,6 +236,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 </div>
 <ArchivePanel v-if="active.id==='archive'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0" :busy="busy" @busy="busy=$event"/>
 <TaskPanel v-if="active.id==='tasks'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0"/>
+<ReleasePanel v-if="active.id==='release'"/>
 <div v-if="qcReport" class="report">
 <template v-for="f in qcReport.Files" :key="f.Path">
 <div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
@@ -266,6 +269,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <template v-if="task.Status==='done'">
 <span v-if="active.id==='archive'" class="hint">在上方档案著录面板操作</span>
 <span v-else-if="active.id==='tasks'" class="hint">在上方任务中心面板操作</span>
+<span v-else-if="active.id==='release'" class="hint">在上方授权与更新面板操作</span>
 <span v-else-if="reason" class="hint">{{reason}}</span>
 <button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
 <button v-if="busy&&active.id==='qc'" @click="cancelProcess">取消处理</button>
@@ -275,7 +279,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 </div>
 </section></main>
 <PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="editor=0"/>
-<footer>Go 桌面测试版 · 本地处理 · 输出至新文件夹</footer>
+<footer>档通 DocTrans · 本地处理 · 输出至新文件夹</footer>
 </template>
 <style scoped>
 .native{grid-template-columns:minmax(0,1fr)}

@@ -138,3 +138,20 @@ curl -X POST http://127.0.0.1:8139/api/license/generate \
 - 授权状态/激活接口匿名可用（授权页需要），但服务默认只监听回环地址；
   生成/解绑接口另有管理员密钥与本机访问控制双重保护。
 - 不要把私钥、管理员密钥写进仓库、便携包、日志或聊天记录。
+
+## 九、Go 版（新版桌面端）
+
+- 授权码格式与本说明完全一致（`V2.` ECDSA P-256），旧版按 MAC 发的码
+  在 Go 版可直接激活，同一对密钥继续用，不要另生成。
+- Go 版授权页显示机器码（`DT-XXXX-…`，MAC 的哈希，不暴露原始 MAC），
+  发码时优先按机器码签发；也可带功能范围。离线签发工具见
+  `tools/license-issuer`（Go 版，与 Java 工具同格式）。
+- Go 版公钥配置：`desktop/internal/core/license.go` 的
+  `LicensePublicKeyB64`，或构建注入
+  `-ldflags "-X doctrans/desktop/internal/core.LicensePublicKeyB64=<公钥>"`
+  / 环境变量 `DOCTRANS_LICENSE_PUBLIC_KEY`（运行时覆盖同名变量，
+  旧版 `PDFUTIL_LICENSE_PUBLIC_KEY` 亦可）。未配置正式公钥的构建
+  不限制功能，授权页会提示；正式发布前必须注入。
+- Go 版授权文件在数据目录 `license.dat`；30 天试用后未授权仅限制
+  新的批量转换，已有数据始终可读。旧版授权可经「授权与更新」页的
+  旧版数据迁移一并复制过来。

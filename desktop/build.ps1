@@ -1,4 +1,4 @@
-param([switch]$CleanInstall)
+param([switch]$CleanInstall, [string]$Version = '')
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -14,7 +14,23 @@ try {
     go test ./internal/...
     if ($LASTEXITCODE) { throw 'Tests failed' }
     New-Item -ItemType Directory -Force out | Out-Null
-    go build -trimpath -buildvcs=false -tags 'desktop,production,wv2runtime.error' -ldflags '-H windowsgui -s -w' -o out/DocTrans-PDF-x64.exe .
+    # Inject the release version and, when provided, the formal
+    # license public key (never a private key). Without a public key
+    # the build keeps the placeholder and licensing stays unrestricted.
+    $ldflags = '-H windowsgui -s -w'
+    if ($Version) {
+        if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Version must be semantic versioning, e.g. 1.4.0 (got $Version)"
+        }
+        $ldflags += " -X doctrans/desktop/internal/core.AppVersion=$Version"
+    }
+    if ($env:DOCTRANS_LICENSE_PUBLIC_KEY) {
+        $ldflags += " -X doctrans/desktop/internal/core.LicensePublicKeyB64=$($env:DOCTRANS_LICENSE_PUBLIC_KEY.Trim())"
+        Write-Host 'License public key injected from DOCTRANS_LICENSE_PUBLIC_KEY.'
+    } else {
+        Write-Warning 'No DOCTRANS_LICENSE_PUBLIC_KEY: placeholder key build, licensing unrestricted (not for formal release).'
+    }
+    go build -trimpath -buildvcs=false -tags 'desktop,production,wv2runtime.error' -ldflags $ldflags -o out/DocTrans-PDF-x64.exe .
     if ($LASTEXITCODE) { throw 'Build failed' }
     Get-FileHash out/DocTrans-PDF-x64.exe
 } finally {
