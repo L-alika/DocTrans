@@ -63,8 +63,8 @@ var AppVersion = "1.4.0-dev"
 //
 // The private key must never be committed, shipped, or pasted here;
 // it stays offline with the issuer (docs/license-guide.md).
-// While the placeholder is in place (or the environment override
-// DOCTRANS_LICENSE_PUBLIC_KEY / PDFUTIL_LICENSE_PUBLIC_KEY is unset),
+// While the placeholder is in place (and the environment override
+// DOCTRANS_LICENSE_PUBLIC_KEY is unset),
 // no code can verify and NO feature restriction is applied, so
 // development/test builds are never locked out.
 var LicensePublicKeyB64 = "REPLACE_WITH_FORMAL_LICENSE_PUBLIC_KEY"
@@ -236,14 +236,14 @@ func machineMatches(binding, dataDir string, macs []string) bool {
 	return false
 }
 
-// configuredPublicKey resolves the verification key: environment
-// override (same variables as the legacy edition) wins over the
+// configuredPublicKey resolves the verification key: the
+// DOCTRANS_LICENSE_PUBLIC_KEY environment override wins over the
 // built-in value. Returns "" when only the placeholder is present.
+// (Stage 11 cleanup: the legacy PDFUTIL_* variable name is no
+// longer read by the Go edition.)
 func configuredPublicKey() string {
-	for _, env := range []string{"DOCTRANS_LICENSE_PUBLIC_KEY", "PDFUTIL_LICENSE_PUBLIC_KEY"} {
-		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
-			return v
-		}
+	if v := strings.TrimSpace(os.Getenv("DOCTRANS_LICENSE_PUBLIC_KEY")); v != "" {
+		return v
 	}
 	if LicensePublicKeyB64 == "" || strings.HasPrefix(LicensePublicKeyB64, "REPLACE_") {
 		return ""

@@ -2,6 +2,11 @@ package core
 
 // Stage 10: legacy (Java/Electron) data & license migration.
 //
+// NOTE (stage 11 legacy-identifier cleanup): the ".pdfutil" /
+// "pdfutil-desktop" path names below are NOT Go-edition branding;
+// they are the old edition's on-disk locations and must stay so
+// migration can find existing user data. Do not rename them.
+//
 // Known legacy locations (from electron-app/installer.nsh and
 // docs/windows-packaging.md):
 //
