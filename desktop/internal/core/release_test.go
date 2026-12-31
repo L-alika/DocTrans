@@ -407,3 +407,18 @@ func TestMigrateLegacyNoOverwrite(t *testing.T) {
 		t.Fatal("same-dir migration should error")
 	}
 }
+
+// Stage 11 legacy-identifier cleanup: only the DOCTRANS_* variable
+// overrides the built-in public key; the old PDFUTIL_* name must
+// not be read by the Go edition anymore.
+func TestConfiguredPublicKeyEnvOverride(t *testing.T) {
+	_, pub := testKeyPair(t)
+	t.Setenv("PDFUTIL_LICENSE_PUBLIC_KEY", pub)
+	if got := configuredPublicKey(); got == pub {
+		t.Fatal("legacy PDFUTIL_LICENSE_PUBLIC_KEY must be ignored")
+	}
+	t.Setenv("DOCTRANS_LICENSE_PUBLIC_KEY", "  "+pub+"  ")
+	if got := configuredPublicKey(); got != pub {
+		t.Fatalf("DOCTRANS_LICENSE_PUBLIC_KEY override = %q", got)
+	}
+}

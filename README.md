@@ -53,6 +53,9 @@
 | [发布清单](docs/release-checklist.md) | 发版前版本同步、校验与实机验证项（维护者） |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 | [操作手册.md](docs/user-guide.md) | 面向使用者的操作手册（内容为 v1.0 基线，新功能以 docs/ 为准） |
+| [Go 版用户说明书](docs/go-user-guide.md) | Go 桌面端全部工具、组件放置、授权与已知限制 |
+| [功能对齐清单](docs/feature-parity.md) | Go 版 vs Java/Electron 版逐项对齐状态与关键缺口 |
+| [回滚方案](docs/rollback.md) | Go 版出问题退回旧版的步骤、数据与授权兼容 |
 
 
 ---

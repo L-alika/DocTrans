@@ -149,8 +149,8 @@ curl -X POST http://127.0.0.1:8139/api/license/generate \
 - Go 版公钥配置：`desktop/internal/core/license.go` 的
   `LicensePublicKeyB64`，或构建注入
   `-ldflags "-X doctrans/desktop/internal/core.LicensePublicKeyB64=<公钥>"`
-  / 环境变量 `DOCTRANS_LICENSE_PUBLIC_KEY`（运行时覆盖同名变量，
-  旧版 `PDFUTIL_LICENSE_PUBLIC_KEY` 亦可）。未配置正式公钥的构建
+  / 环境变量 `DOCTRANS_LICENSE_PUBLIC_KEY`（第十一阶段起 Go 版
+  不再读取旧版 `PDFUTIL_LICENSE_PUBLIC_KEY` 变量名）。未配置正式公钥的构建
   不限制功能，授权页会提示；正式发布前必须注入。
 - Go 版授权文件在数据目录 `license.dat`；30 天试用后未授权仅限制
   新的批量转换，已有数据始终可读。旧版授权可经「授权与更新」页的

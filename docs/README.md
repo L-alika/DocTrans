@@ -19,6 +19,9 @@
 | [OFD 输出](ofd-export.md) | 输入/模式矩阵、文本层来源、产物校验、失败行为 | 转换输出模式 |
 | [表格识别转 Excel](table-ocr.md) | 行框聚类、可编辑预览、xlsx/CSV 导出与限制 | 表格识别页、Electron 页签 |
 | [授权说明书](license-guide.md) | ECDSA 签名原理、发码、公钥注入、旧码过渡与关闭 legacy | 激活页、发码工具 |
+| [Go 版用户说明书](go-user-guide.md) | Go 桌面端全部工具、组件放置、授权、任务中心与已知限制 | Go 版桌面端 |
+| [功能对齐清单](feature-parity.md) | Go 版 vs Java/Electron 版逐项对齐状态与关键缺口 | 切换决策 |
+| [回滚方案](rollback.md) | Go 版出问题退回旧版的步骤、数据与授权兼容 | 发布/运维 |
 
 ## 维护者文档
 

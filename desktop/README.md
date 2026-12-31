@@ -1,6 +1,6 @@
 # 档通 DocTrans · Windows x64（Go 版）
 
-正式版用安装包 `DocTrans-Setup-<版本>.exe` 安装（可选安装目录、开始菜单/桌面快捷方式、卸载列表可见，卸载默认保留数据）；也可以解压便携包到可写的独立文件夹，双击 DocTrans-PDF-x64.exe。需要已有的 Microsoft Edge WebView2 Runtime。当前构建未做代码签名（无证书），SmartScreen 可能警告，请仅使用可信来源的包。安装包组装与签名接入见 `installer/README.md`，发布流程见 `../docs/release-process.md`。
+正式版用安装包 `DocTrans-Setup-<版本>.exe` 安装（可选安装目录、开始菜单/桌面快捷方式、卸载列表可见，卸载默认保留数据）；也可以解压便携包到可写的独立文件夹，双击 DocTrans-PDF-x64.exe。需要已有的 Microsoft Edge WebView2 Runtime。当前构建未做代码签名（无证书），SmartScreen 可能警告，请仅使用可信来源的包。安装包组装与签名接入见 `installer/README.md`，发布流程见 `../docs/release-process.md`。用户说明书见 `../docs/go-user-guide.md`，与旧版的功能对齐状态见 `../docs/feature-parity.md`（含未对齐项，切换前必读），回滚方案见 `../docs/rollback.md`。当前产品版本 1.3.0（旧版），Go 版开发版本 `1.4.0-dev`，正式版号（建议 1.4.0）待拍板。
 
 ## 操作
 
