@@ -68,6 +68,12 @@ func numberInput(q *Queue, id int) ([]byte, string, error) {
 	return b, fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 func numberContext(data []byte) (*model.Context, error) {
+	// pdfcpu may omit direct or historical trailer encryption markers. Use
+	// the same fail-closed trailer protection used by reviewed duplex merge,
+	// before opening any page content.
+	if err := checkDuplexEncryption(data); err != nil {
+		return nil, err
+	}
 	conf := model.NewDefaultConfiguration()
 	conf.Cmd = model.ADDWATERMARKS
 	conf.Offline = true

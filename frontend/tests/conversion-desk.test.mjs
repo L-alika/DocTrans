@@ -19,9 +19,9 @@ for (const [title, mode, kinds, expected] of [
   ['no implied workflow for OFD input','archive',{OFD:1},undefined],
   ['mixed Office+PDF never silently drops files','quick',{Office:1,PDF:2},undefined]
 ]) test(title,()=>assert.equal(recommend(mode,scan(kinds)),expected))
-test('grouped selector retains all thirteen actual desktop tools',()=>{
-  assert.equal(new Set(tools.map(t=>t.id)).size,13)
-  for(const id of ['images','pages','raster','merge','split','optimize','page-numbers','process','ocr','ofd','office','qc','table'])assert.ok(tools.some(t=>t.id===id))
+test('grouped selector retains all fourteen actual desktop tools',()=>{
+  assert.equal(new Set(tools.map(t=>t.id)).size,14)
+  for(const id of ['images','pages','raster','merge','split','optimize','page-numbers','compare','process','ocr','ofd','office','qc','table'])assert.ok(tools.some(t=>t.id===id))
 })
 test('path label accepts Windows drive, UNC and POSIX paths',()=>{
   assert.equal(leaf('E:\\含 空格\\档案.JPG'),'档案.JPG')

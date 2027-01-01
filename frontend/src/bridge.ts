@@ -1,3 +1,4 @@
+import type {CompareReport,ComparePreview} from './pdfComparison'
 export const presets = ['quick','hd','archive'] as const
 export type Settings = { Dark:boolean; Mode:typeof presets[number] }
 export type Task = {
@@ -89,7 +90,15 @@ export type PresetAction = 'create'|'replace'|'remove'|'recover'
 export type PageNumberInfo = {Version:string; Pages:number; Margin:number}
 export type PageNumberOptions = {First:number;Last:number;Start:number;FontSize:number;Position:'left'|'center'|'right'}
 export type PageNumberResult = ConvertResult & {Numbered:number;FileName:string}
+export type DuplexReview = {Token:string;Sources:[{Path:string;Pages:number},{Path:string;Pages:number}]}
+export type DuplexRequest = {Front:1|2;BackOrder:"same"|"reverse";ConfirmTail:boolean;Confirmed:boolean}
 interface Bridge {
+  InspectDuplex(id:number):Promise<DuplexReview>
+  CloseDuplex(token:string):Promise<void>
+  ExportDuplex(id:number,token:string,request:DuplexRequest):Promise<ConvertResult>
+  RunPDFComparison(id:number,start:number,expected:string,token:string):Promise<CompareReport>
+  PreviewPDFComparison(id:number,position:number,version:string,token:string):Promise<ComparePreview>
+  CancelPDFComparison(token:string):Promise<boolean>
   ConversionPresets():Promise<PresetShelf>
   ChangeConversionPreset(action:PresetAction,revision:string,preset:ConversionPreset|{name:string}):Promise<PresetShelf>
   PageNumberInfo(id:number):Promise<PageNumberInfo>

@@ -30,6 +30,7 @@ type App struct {
 	cancel atomic.Bool
 	ctx    context.Context
 	queue  *core.Queue
+	duplex core.DuplexSessions
 	scan   *core.Scanner
 	dir    string
 	// Stage 9: persistent task center, folder watching, full-text index.
@@ -524,7 +525,7 @@ func main() {
 	}
 	err = wails.Run(&options.App{
 		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
-		AssetServer:        &assetserver.Options{Assets: assets, Handler: http.HandlerFunc(a.queue.Preview)},
+		AssetServer:        &assetserver.Options{Assets: assets, Handler: a.duplex.AssetHandler(a.queue, http.HandlerFunc(a.queue.Preview))},
 		Windows:            &windows.Options{WebviewBrowserPath: webviewDir, WebviewUserDataPath: filepath.Join(dir, "webview")},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9a6689ca-82a7-4b36-ba4f-9f859c0a56c0"},
 		DragAndDrop:        &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
