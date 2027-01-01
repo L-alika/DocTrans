@@ -199,11 +199,11 @@ async function main(){
         await pick(null)
         assert.equal(await page.getByLabel('当前批次').inputValue(),'2')
       })
-      await step('mixed sources have no automatic action, all 12 tools remain available',async()=>{
+      await step('mixed sources have no automatic action, all 13 tools remain available',async()=>{
         await pick(['T:\\审批.pdf','T:\\台账.docx'])
         await page.getByText(/此批次不适合直接转换/).waitFor()
         assert.ok(await btn('开始处理').isDisabled())
-        assert.equal(await page.getByLabel('处理方式').locator('option').count(),13)
+        assert.equal(await page.getByLabel('处理方式').locator('option').count(),14)
       })
       await step('OCR status error blocks, retry recovers, only one submission across repeated click and output cancellation',async()=>{
         await page.evaluate(()=>window.fixture.ocr='throw')
