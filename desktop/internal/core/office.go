@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -149,11 +148,10 @@ func probeOffice(ctx context.Context, path string, timeout time.Duration) (strin
 		return "", versionProbeError("无法准备专用临时配置目录")
 	}
 	defer os.RemoveAll(profile)
-	profilePath := filepath.ToSlash(profile)
-	if runtime.GOOS == "windows" && !strings.HasPrefix(profilePath, "/") {
-		profilePath = "/" + profilePath
+	profileURL, e := officeProfileURL(profile)
+	if e != nil {
+		return "", versionProbeError("无法准备专用临时目录：" + e.Error())
 	}
-	profileURL := (&url.URL{Scheme: "file", Path: profilePath}).String()
 	child, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(child, executable, "--headless", "--norestore", "--nologo", "-env:UserInstallation="+profileURL, "--version")
@@ -203,31 +201,64 @@ func CheckOffice() OfficeStatus {
 	return OfficeStatus{Ready: true, Version: v, Message: note}
 }
 
+// officeProfileURL encodes a local temporary profile as a file URL. Do not
+// concatenate an unescaped Windows path: '#' and '%' have URI meanings.
+func officeProfileURL(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	slash := filepath.ToSlash(abs)
+	u := url.URL{Scheme: "file"}
+	if runtime.GOOS == "windows" {
+		if strings.HasPrefix(slash, "//") {
+			// A conventional UNC path has a host and an absolute share path.
+			host, share, ok := strings.Cut(strings.TrimPrefix(slash, "//"), "/")
+			if !ok || host == "" || host == "?" || host == "." || share == "" {
+				return "", errors.New("不支持的 LibreOffice 临时目录路径")
+			}
+			u.Host, u.Path = host, "/"+share
+		} else {
+			u.Path = "/" + strings.TrimPrefix(slash, "/")
+		}
+	} else {
+		u.Path = slash
+	}
+	return u.String(), nil
+}
+
 // runLibreOffice converts one file with a private user profile so a
 // running LibreOffice instance or a locked profile cannot block it.
-func runLibreOffice(soffice, profileDir, convertTo, outDir, inPath string, timeout time.Duration) error {
+// Retain bounded diagnostics even if the launcher exits zero without output.
+func runLibreOffice(soffice, profileDir, convertTo, outDir, inPath string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	profileURL := "file:///" + filepath.ToSlash(profileDir)
+	profileURL, err := officeProfileURL(profileDir)
+	if err != nil {
+		return "", fmt.Errorf("无法准备 LibreOffice 专用临时目录：%w", err)
+	}
 	cmd := exec.CommandContext(ctx, soffice,
 		"--headless", "--norestore", "--nologo",
 		"-env:UserInstallation="+profileURL,
 		"--convert-to", convertTo,
 		"--outdir", outDir, inPath)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	cmd.Stdout = &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return fmt.Errorf("LibreOffice 转换超时（%s）", filepath.Base(inPath))
+	quietComponentProcess(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	var stdout, stderr probeOutput
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	detail := probeDetail(stderr.buf.String() + "\n" + stdout.buf.String())
+	if ctx.Err() == context.DeadlineExceeded {
+		note := detail
+		if note == "" {
+			note = "组件未返回诊断信息"
 		}
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 300 {
-			msg = msg[len(msg)-300:]
-		}
-		return fmt.Errorf("LibreOffice 转换失败（%s）：%v %s", filepath.Base(inPath), err, msg)
+		return detail, fmt.Errorf("LibreOffice 转换超时（%s）。%s；请核对组件自检、系统临时目录的路径长度和读写权限，以及文档可读性。", filepath.Base(inPath), note)
 	}
-	return nil
+	if err != nil {
+		return detail, fmt.Errorf("LibreOffice 转换失败（%s）：%v %s", filepath.Base(inPath), err, detail)
+	}
+	return detail, nil
 }
 
 // officeToPdf converts one Office file to a PDF inside workDir and
@@ -236,18 +267,31 @@ func officeToPdf(soffice string, file File, workDir string) (string, error) {
 	if _, err := readChecked(file); err != nil {
 		return "", err
 	}
-	profile := filepath.Join(workDir, "lo-profile")
+	// LibreOffice creates many nested configuration files. In deeply nested
+	// destination directories its profile can exceed Windows component path
+	// limits while the launcher erroneously exits zero. Keep only the private
+	// profile in the process temporary directory; conversion output remains in
+	// the existing same-volume work directory and publication stays unchanged.
+	profile, err := os.MkdirTemp("", "dtlo-")
+	if err != nil {
+		return "", fmt.Errorf("无法准备 LibreOffice 专用临时目录，请检查系统临时目录权限和路径：%w", err)
+	}
+	defer os.RemoveAll(profile)
 	outDir := filepath.Join(workDir, "lo-out")
 	if err := os.MkdirAll(outDir, 0700); err != nil {
 		return "", err
 	}
-	if err := runLibreOffice(soffice, profile, "pdf", outDir, file.Path, 10*time.Minute); err != nil {
+	detail, err := runLibreOffice(soffice, profile, "pdf", outDir, file.Path, 10*time.Minute)
+	if err != nil {
 		return "", err
 	}
 	base := strings.TrimSuffix(filepath.Base(file.Path), filepath.Ext(file.Path))
 	pdfPath := filepath.Join(outDir, base+".pdf")
 	if _, err := os.Stat(pdfPath); err != nil {
-		return "", fmt.Errorf("LibreOffice 未生成 PDF（%s），文件可能损坏或有密码", filepath.Base(file.Path))
+		if detail == "" {
+			detail = "组件未返回诊断信息"
+		}
+		return "", fmt.Errorf("LibreOffice 未生成 PDF（%s）。%s；请核对组件自检、系统临时目录路径和文档可读性。", filepath.Base(file.Path), detail)
 	}
 	if n, err := api.PageCountFile(pdfPath); err != nil || n < 1 {
 		return "", fmt.Errorf("LibreOffice 生成的 PDF 无效（%s）", filepath.Base(file.Path))

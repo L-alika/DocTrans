@@ -170,6 +170,41 @@ func (ix *FulltextIndex) finishIndexLocked(res IndexResult, force bool) IndexRes
 	return res
 }
 
+// snapshotIndexRoot stores the identity from the open handle, not a path-only
+// Lstat result. Windows may resolve the FileInfo's FileId lazily in SameFile;
+// after a root replacement that would reopen the new directory for both infos.
+// Close the handle before walking (no directory lock), and immediately confirm
+// the path still names the ordinary directory we actually opened.
+func snapshotIndexRoot(path string) (os.FileInfo, error) {
+	entry, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !entry.IsDir() {
+		return nil, errors.New("请选择可读取的普通文件夹")
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := dir.Stat()
+	closeErr := dir.Close()
+	if statErr != nil {
+		return nil, statErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || !current.IsDir() || !os.SameFile(info, current) {
+		return nil, errors.New("文件夹已被替换或无法核实身份")
+	}
+	return info, nil
+}
+
 // IndexDir inventories a readable root before changing the cache. An unmounted
 // volume, unreadable subtree or unavailable root is not evidence of deletion.
 func (ix *FulltextIndex) IndexDir(root string, step func(string)) (IndexResult, error) {
@@ -180,7 +215,7 @@ func (ix *FulltextIndex) IndexDir(root string, step func(string)) (IndexResult, 
 	if err != nil {
 		return IndexResult{}, err
 	}
-	rootInfo, err := os.Lstat(abs)
+	rootInfo, err := snapshotIndexRoot(abs)
 	if err != nil {
 		return IndexResult{}, fmt.Errorf("文件夹无法读取，已保留上次索引：%w", err)
 	}
@@ -222,7 +257,7 @@ func (ix *FulltextIndex) IndexDir(root string, step func(string)) (IndexResult, 
 			res.Removed++
 		}
 	}
-	if now, e := os.Lstat(abs); e != nil || !os.SameFile(rootInfo, now) {
+	if now, e := snapshotIndexRoot(abs); e != nil || !os.SameFile(rootInfo, now) {
 		return IndexResult{}, errors.New("扫描期间文件夹已断开或更换，本次未更新索引")
 	}
 	ix.docs = staged.docs
