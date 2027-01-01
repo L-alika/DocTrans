@@ -194,10 +194,11 @@ func (t *BatchTask) recount() {
 }
 
 type batchControl struct {
-	started   bool // a runner goroutine owns this task (maybe queued)
-	paused    bool
-	cancelled bool
-	onlyIndex int // -1 = whole batch
+	started          bool // a runner goroutine owns this task (maybe queued)
+	paused           bool
+	cancelled        bool
+	onlyIndex        int  // -1 = whole batch
+	exitAfterCurrent bool // safe application exit: finish only a file already running
 }
 
 type convertOutcome struct {
@@ -211,10 +212,11 @@ type TaskCenter struct {
 	storeFile                 string
 	history, misplacedHistory []*BatchTask
 
-	mu       sync.Mutex
-	tasks    []*BatchTask
-	controls map[string]*batchControl
-	seq      int
+	mu         sync.Mutex
+	tasks      []*BatchTask
+	controls   map[string]*batchControl
+	seq        int
+	exitFrozen bool // no new task ownership during exit preparation (mu protected)
 
 	execMu sync.Mutex // one batch at a time
 	wg     sync.WaitGroup
@@ -377,6 +379,12 @@ func (c *TaskCenter) notify(t *BatchTask) {
 // task never renames or duplicates earlier products.
 func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 	outputParent string, exactOutput bool, source string) (BatchTask, error) {
+	// Serialize record creation (including output folder creation) with the exit gate.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.exitFrozen {
+		return BatchTask{}, errExitDraining
+	}
 	// Stage 10 licensing gate: covers manual batches and folder
 	// watching alike. Existing tasks/data remain readable and
 	// resumable records are not deleted; only new work is gated.
@@ -416,8 +424,6 @@ func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 	if source == "" {
 		source = "manual"
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if exactOutput {
 		// Avoid colliding with products of earlier tasks writing to
 		// the same folder (e.g. two watch batches still in flight).
@@ -537,6 +543,10 @@ func (c *TaskCenter) findLocked(id string) *BatchTask {
 //   - delete: removes the record only, never the products.
 func (c *TaskCenter) Control(id, action string) error {
 	c.mu.Lock()
+	if c.exitFrozen {
+		c.mu.Unlock()
+		return errExitDraining
+	}
 	if c.historyByID(id) != nil {
 		c.mu.Unlock()
 		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
@@ -651,6 +661,10 @@ func (c *TaskCenter) Control(id, action string) error {
 // touching the rest of the batch.
 func (c *TaskCenter) RetryItem(id string, index int) error {
 	c.mu.Lock()
+	if c.exitFrozen {
+		c.mu.Unlock()
+		return errExitDraining
+	}
 	if c.historyByID(id) != nil {
 		c.mu.Unlock()
 		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
@@ -695,6 +709,10 @@ func (c *TaskCenter) RetryItem(id string, index int) error {
 // Start launches a freshly created task.
 func (c *TaskCenter) Start(id string) error {
 	c.mu.Lock()
+	if c.exitFrozen {
+		c.mu.Unlock()
+		return errExitDraining
+	}
 	if c.historyByID(id) != nil {
 		c.mu.Unlock()
 		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
@@ -740,7 +758,7 @@ func (c *TaskCenter) AnyRunning() bool {
 func (c *TaskCenter) SuspendAll() {
 	c.mu.Lock()
 	for _, t := range c.tasks {
-		if ctl := c.controls[t.ID]; ctl != nil && ctl.started && !ctl.cancelled {
+		if ctl := c.controls[t.ID]; ctl != nil && ctl.started && !ctl.cancelled && !ctl.exitAfterCurrent {
 			ctl.paused = true
 			t.Status = "paused"
 			t.Message = "程序关闭，任务已暂停，下次打开可继续"
@@ -782,8 +800,12 @@ func (c *TaskCenter) flags(id string) (paused, cancelled bool) {
 // waitWhilePaused blocks between files while paused; false = cancelled.
 func (c *TaskCenter) waitWhilePaused(id string) bool {
 	for {
-		paused, cancelled := c.flags(id)
-		if cancelled {
+		c.mu.Lock()
+		ctl := c.controls[id]
+		stopping := ctl == nil || ctl.cancelled || ctl.exitAfterCurrent
+		paused := !stopping && ctl.paused
+		c.mu.Unlock()
+		if stopping {
 			return false
 		}
 		if !paused {
@@ -802,7 +824,7 @@ func (c *TaskCenter) setStatus(id, status, message string) {
 	}
 	// A cancel recorded while the runner was busy wins over the
 	// runner's own bookkeeping, except for the final summary.
-	if t.Status == "cancelled" && status == "running" {
+	if ctl := c.controls[id]; status == "running" && (t.Status == "cancelled" || ctl == nil || ctl.exitAfterCurrent) {
 		c.mu.Unlock()
 		return
 	}
@@ -837,13 +859,27 @@ func (c *TaskCenter) run(id string) {
 		c.mu.Lock()
 		t := c.findLocked(id)
 		ctl := c.controls[id]
+		stoppingForExit := ctl != nil && ctl.exitAfterCurrent
 		if ctl != nil {
 			ctl.started = false
 			ctl.onlyIndex = -1
+			ctl.exitAfterCurrent = false
 		}
 		emit := false
 		if t != nil {
-			if finalize || (stopReason != "" && ctl != nil && ctl.cancelled) {
+			if stoppingForExit && !ctl.cancelled {
+				ctl.paused = false
+				t.recount()
+				if t.Pending > 0 {
+					t.Status = "paused"
+					t.Message = fmt.Sprintf("已安全暂停：成功 %d，剩余 %d（可继续）", t.Done, t.Pending)
+					t.UpdatedAt = c.stamp()
+					c.persistLocked()
+				} else {
+					c.finishLocked(t, ctl)
+				}
+				emit = true
+			} else if finalize || (stopReason != "" && ctl != nil && ctl.cancelled) {
 				c.finishLocked(t, ctl)
 				emit = true
 			} else if stopReason != "" {
@@ -879,6 +915,10 @@ func (c *TaskCenter) run(id string) {
 		return
 	}
 	c.setStatus(id, "running", "处理中…")
+	if c.exitRequested(id) {
+		finalize = true
+		return
+	}
 
 	if err := os.MkdirAll(outDir, 0700); err != nil {
 		stopReason = "输出目录不可用：" + err.Error() + "（修好后可继续）"
@@ -888,6 +928,10 @@ func (c *TaskCenter) run(id string) {
 	// Missing components pause the task instead of failing every file:
 	// install the component, then continue.
 	var engine OcrEngine
+	if c.exitRequested(id) {
+		finalize = true
+		return
+	}
 	if spec.needsOcr() {
 		eng, err := c.engineFactory()
 		if err != nil {
@@ -896,6 +940,10 @@ func (c *TaskCenter) run(id string) {
 		}
 		engine = eng
 		defer engine.Close()
+	}
+	if c.exitRequested(id) {
+		finalize = true
+		return
 	}
 	if spec.Op == "office" {
 		// Check once per run before processing any pending source. A
@@ -907,6 +955,10 @@ func (c *TaskCenter) run(id string) {
 		}
 	}
 
+	if c.exitRequested(id) {
+		finalize = true
+		return
+	}
 	if spec.Op == "convert" {
 		c.runConvert(id, spec, outDir)
 		finalize = true
@@ -927,6 +979,10 @@ func (c *TaskCenter) run(id string) {
 		if t == nil {
 			c.mu.Unlock()
 			return
+		}
+		if ctl := c.controls[id]; ctl == nil || ctl.exitAfterCurrent {
+			c.mu.Unlock()
+			break
 		}
 		idx := -1
 		for i := range t.Items {
@@ -964,6 +1020,10 @@ func (c *TaskCenter) run(id string) {
 		if t == nil || idx >= len(t.Items) {
 			c.mu.Unlock()
 			return
+		}
+		if ctl := c.controls[id]; ctl == nil || ctl.exitAfterCurrent || ctl.cancelled {
+			c.mu.Unlock()
+			break
 		}
 		it := &t.Items[idx]
 		it.Status = "running"
@@ -1064,7 +1124,7 @@ func (c *TaskCenter) run(id string) {
 func (c *TaskCenter) runConvert(id string, spec BatchSpec, outDir string) {
 	c.mu.Lock()
 	t := c.findLocked(id)
-	if t == nil {
+	if ctl := c.controls[id]; t == nil || ctl == nil || ctl.exitAfterCurrent {
 		c.mu.Unlock()
 		return
 	}

@@ -218,9 +218,10 @@ type WatchService struct {
 	candidates map[string]*watchCandidate
 	lastScan   map[string]time.Time
 
-	stop chan struct{}
-	wg   sync.WaitGroup
-	now  func() time.Time
+	stop       chan struct{}
+	exitFrozen bool // protected by mu; blocks new scans while preparing to exit
+	wg         sync.WaitGroup
+	now        func() time.Time
 }
 
 func NewWatchService(dir string, center *TaskCenter) (*WatchService, error) {
@@ -306,14 +307,14 @@ func (w *WatchService) addHistoryLocked(rule *WatchRule, path, status, message s
 // Start begins polling enabled rules. Safe to call once.
 func (w *WatchService) Start() {
 	w.mu.Lock()
-	if w.stop != nil {
+	if w.stop != nil || w.exitFrozen {
 		w.mu.Unlock()
 		return
 	}
 	w.stop = make(chan struct{})
 	stop := w.stop
+	w.wg.Add(1) // paired with the stop/freeze gate before releasing mu
 	w.mu.Unlock()
-	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
 		// Reconcile tasks that finished while the program was closed,
@@ -401,6 +402,11 @@ func (w *WatchService) Rules() []WatchRuleView {
 
 // SaveRule creates (empty ID) or updates a rule.
 func (w *WatchService) SaveRule(in WatchRule) (WatchRule, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.exitFrozen {
+		return WatchRule{}, errExitDraining
+	}
 	in.withDefaults()
 	if err := in.valid(); err != nil {
 		return WatchRule{}, err
@@ -413,8 +419,6 @@ func (w *WatchService) SaveRule(in WatchRule) (WatchRule, error) {
 			return WatchRule{}, err
 		}
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if in.ID == "" {
 		var rnd [4]byte
 		rand.Read(rnd[:])
@@ -446,6 +450,9 @@ func (w *WatchService) SaveRule(in WatchRule) (WatchRule, error) {
 func (w *WatchService) DeleteRule(id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.exitFrozen {
+		return errExitDraining
+	}
 	found := false
 	for i, r := range w.rules {
 		if r.ID == id {
@@ -474,6 +481,9 @@ func (w *WatchService) DeleteRule(id string) error {
 func (w *WatchService) SetEnabled(id string, enabled bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.exitFrozen {
+		return errExitDraining
+	}
 	for _, r := range w.rules {
 		if r.ID == id {
 			r.Enabled = enabled
@@ -489,6 +499,10 @@ func (w *WatchService) SetEnabled(id string, enabled bool) error {
 // candidate is seeded as already stable).
 func (w *WatchService) RetryFailed(id string) (int, error) {
 	w.mu.Lock()
+	if w.exitFrozen {
+		w.mu.Unlock()
+		return 0, errExitDraining
+	}
 	var rule *WatchRule
 	for _, r := range w.rules {
 		if r.ID == id {
@@ -546,9 +560,19 @@ func (w *WatchService) History(ruleID string, limit int) []WatchHistory {
 // the source directory once and submits newly stable files as one
 // batch task. It returns how many files were submitted.
 func (w *WatchService) ScanNow(id string) (int, error) {
+	w.mu.Lock()
+	frozen := w.exitFrozen
+	w.mu.Unlock()
+	if frozen {
+		return 0, errExitDraining
+	}
 	w.scanMu.Lock()
 	defer w.scanMu.Unlock()
 	w.mu.Lock()
+	if w.exitFrozen {
+		w.mu.Unlock()
+		return 0, errExitDraining
+	}
 	var rule *WatchRule
 	for _, r := range w.rules {
 		if r.ID == id {

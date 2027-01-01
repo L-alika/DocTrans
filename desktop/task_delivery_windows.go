@@ -30,11 +30,16 @@ func (a *App) beginDeliveryRequest(token string) (*deliveryRequest, func(), erro
 		}
 		return nil, nil, errors.New("任务中心尚未就绪")
 	}
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return nil, nil, e
+	}
 	r := &deliveryRequest{token: token}
 	if _, loaded := deliveryRequests.LoadOrStore(a, r); loaded {
+		finish()
 		return nil, nil, errors.New("已有交付清单操作，请等待")
 	}
-	return r, func() { deliveryRequests.Delete(a) }, nil
+	return r, func() { deliveryRequests.Delete(a); finish() }, nil
 }
 func (a *App) ReviewBatchDelivery(id, token string) (core.DeliveryReview, error) {
 	r, finish, e := a.beginDeliveryRequest(token)
