@@ -14,10 +14,11 @@ import (
 func TestImages(t *testing.T) {
 	parent := t.TempDir()
 	path := filepath.Join(parent, "source.pdf")
-	if e := os.WriteFile(path, []byte("source"), 0600); e != nil {
+	source := featurePDF("")
+	if e := os.WriteFile(path, source, 0600); e != nil {
 		t.Fatal(e)
 	}
-	q := Queue{jobs: []*Job{{state: State{ID: 1, Status: "done"}, files: []File{{Path: path, Size: 6}}}}}
+	q := Queue{jobs: []*Job{{state: State{ID: 1, Status: "done"}, files: []File{{Path: path, Size: int64(len(source))}}}}}
 	_, v, _ := q.document(1)
 	if _, e := q.StartImages(1, "changed", "png", 150, 1, parent); e == nil {
 		t.Fatal("source changed")

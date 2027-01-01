@@ -9,7 +9,7 @@ const {findTools,currentToolMatch,normalizeToolTerm}=await import(url((await loa
 const {tools}=await import(desk)
 const ids=(q,t)=>findTools(q,t).map(x=>x.id)
 test('Chinese intent and mixed Latin/Han terms locate real tools with stable relevance',()=>{
- for(const [query,first] of [['识别文字','ocr'],['双层ＰＤＦ','ocr'],['PDF加页码','page-numbers'],['页脚编号','page-numbers'],['图片转Ｅｘｃｅｌ','table'],['PDF转JPG','raster'],['旋转页面','pages'],['文件太大','optimize'],['Word 转 PDF','office'],['空白页检查','qc'],['双面扫描','merge'],['奇偶页交错','merge'],['PDF对照','compare']])assert.equal(ids(query)[0],first,query)
+ for(const [query,first] of [['识别文字','ocr'],['双层ＰＤＦ','ocr'],['PDF加页码','page-numbers'],['页脚编号','page-numbers'],['图片转Ｅｘｃｅｌ','table'],['PDF转JPG','raster'],['旋转页面','pages'],['文件太大','optimize'],['压缩扫描件','optimize'],['Word 转 PDF','office'],['空白页检查','qc'],['双面扫描','merge'],['奇偶页交错','merge'],['PDF对照','compare']])assert.equal(ids(query)[0],first,query)
  assert.equal(normalizeToolTerm(' ＰＤＦ， 页码 '),'pdf页码')
  assert.deepEqual(ids('不存在的自动神奇功能'),[])
  assert.deepEqual(ids(''),tools.map(t=>t.id));assert.equal(new Set(ids('PDF')).size,ids('PDF').length)
@@ -41,4 +41,12 @@ test('image extensions guard visible invalid input; partial list does not assert
  assert.equal(currentToolMatch('images',batch({图片:2}),[{Path:'A.png'},{Path:'B.JPG'}]).state,'match')
  assert.match(currentToolMatch('images',batch({图片:101}),[{Path:'A.png'}]).detail,/核对|检查完整批次/)
  assert.match(currentToolMatch('office',batch({Office:1}),[]).detail,/组件/)
+})
+
+test('read-only text review finds explicit TXT intent and accepts only one PDF or OFD',()=>{
+ assert.equal(ids('OFD文字导出')[0],'text-review')
+ assert.equal(ids('PDF转TXT')[0],'text-review')
+ assert.equal(currentToolMatch('text-review',batch({OFD:1}),[]).state,'match')
+ assert.equal(currentToolMatch('text-review',batch({PDF:1}),[]).state,'match')
+ assert.equal(currentToolMatch('text-review',batch({PDF:1,OFD:1}),[]).state,'mismatch')
 })

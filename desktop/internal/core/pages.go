@@ -84,11 +84,18 @@ func (q *Queue) Export(id int, version string, edits []Edit, parent string) (res
 	}
 	conf := model.NewDefaultConfiguration()
 	conf.Cmd = model.COLLECT
-	ctx, e := api.ReadValidateAndOptimize(bytes.NewReader(data), conf)
+	ctx, e := readPDFForDerivation(bytes.NewReader(data), int64(len(data)), conf, pdfRewrite)
 	if e != nil {
 		return Result{}, e
 	}
-	if e = checkPDFRewrite(ctx); e != nil {
+	// Same collection preparation as ReadValidateAndOptimize, but only
+	// after protection and strict page-stream checks have succeeded.
+	if conf.Optimize {
+		if e = api.OptimizeContext(ctx); e != nil {
+			return Result{}, e
+		}
+	}
+	if e = pdfcpu.CacheFormFonts(ctx); e != nil {
 		return Result{}, e
 	}
 	if len(edits) == 0 || len(edits) > ctx.PageCount {
@@ -158,8 +165,11 @@ func publishPageProduct(dir string, expected int, write func(io.Writer) error) (
 	if err = f.Close(); err != nil {
 		return 0, err
 	}
-	n, err := api.PageCountFile(tmp)
-	if err != nil || n != expected {
+	verified, err := checkPDFFile(tmp)
+	if err != nil {
+		return 0, fmt.Errorf("导出文件无法完整核验：%w", err)
+	}
+	if verified.PageCount != expected {
 		return 0, errors.New("导出页数校验失败")
 	}
 	info, err := os.Stat(tmp)

@@ -44,6 +44,9 @@ func checkImage(path string) error {
 // rather than searching streams for strings that can occur in visible text.
 // SigFlags is optional, and certification signatures may use catalog Perms.
 func checkPDFRewrite(ctx *model.Context) error {
+	if ctx.Encrypt != nil || ctx.E != nil {
+		return pdfEncrypted
+	}
 	protected := errors.New("PDF 含签名、签名域或仅允许追加修改。为避免破坏签名，已停止并保留原件")
 	if ctx.SignatureExist || ctx.AppendOnly {
 		return protected
@@ -120,11 +123,8 @@ func checkedPDFCopy(path string, file File) (int, error) {
 	if n != file.Size {
 		return 0, errors.New("文件已变动，请重新扫描")
 	}
-	ctx, err := api.ReadContextFile(path)
+	ctx, err := checkPDFFile(path)
 	if err != nil {
-		return 0, err
-	}
-	if err = checkPDFRewrite(ctx); err != nil {
 		return 0, err
 	}
 	keep = true
@@ -228,8 +228,12 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 	for i, item := range entries {
 		step(fmt.Sprintf("校验结果 %d / %d", i+1, len(entries)))
 		path := filepath.Join(dir, item.Name())
-		n, e := api.PageCountFile(path)
-		if e != nil || n < 1 || (op == "split" && n != 1) {
+		verified, e := checkPDFFile(path)
+		if e != nil {
+			return Result{}, fmt.Errorf("输出 PDF 无法完整核验，已停止：%w", e)
+		}
+		n := verified.PageCount
+		if n < 1 || (op == "split" && n != 1) {
 			return Result{}, errors.New("输出文件无法通过页数校验")
 		}
 		info, e := item.Info()

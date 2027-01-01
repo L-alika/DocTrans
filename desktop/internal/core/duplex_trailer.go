@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
-var duplexEncryptionUnknown = errors.New("无法可靠确认 PDF 交叉引用或加密状态；请使用可正常打开的未加密扫描文件")
-var duplexEncrypted = errors.New("PDF 交叉引用含加密字典，不能交错合并；请使用未加密原件")
+var pdfEncryptionUnknown = errors.New("无法可靠确认 PDF 交叉引用或加密状态；请使用可正常打开的未加密扫描文件")
+var pdfEncrypted = errors.New("PDF 交叉引用含加密字典，已停止导出；请使用未加密原件")
 
 func pdfWhitespace(c byte) bool { return c == 0 || c == 9 || c == 10 || c == 12 || c == 13 || c == 32 }
 func skipPDFSpace(s []byte) []byte {
@@ -63,16 +64,16 @@ func pdfToken(s *[]byte) string {
 }
 func pdfUnsigned(s string) (int, error) {
 	if s == "" || len(s) > 18 {
-		return 0, duplexEncryptionUnknown
+		return 0, pdfEncryptionUnknown
 	}
 	for _, c := range s {
 		if c < '0' || c > '9' {
-			return 0, duplexEncryptionUnknown
+			return 0, pdfEncryptionUnknown
 		}
 	}
 	n, e := strconv.Atoi(s)
 	if e != nil || n < 0 {
-		return 0, duplexEncryptionUnknown
+		return 0, pdfEncryptionUnknown
 	}
 	return n, nil
 }
@@ -84,18 +85,46 @@ func pdfUnsigned(s string) (int, error) {
 // dictionaries reachable from the terminal startxref, before reading any
 // page streams. Never try a password. Unclear or malformed structure fails
 // closed rather than scanning arbitrary text/image bytes for keywords.
-func checkDuplexEncryption(data []byte) error {
-	if !bytes.HasPrefix(data, []byte("%PDF-")) {
-		return duplexEncryptionUnknown
+func checkDuplexEncryption(data []byte) error { return checkPDFEncryption(data) }
+
+func checkPDFEncryption(data []byte) error {
+	return checkPDFEncryptionAt(bytes.NewReader(data), int64(len(data)))
+}
+
+// File-based tools use their existing private input copy. Inspect only the
+// bounded tail and xref sections, not a second whole-file allocation.
+func checkPDFEncryptionAt(r io.ReaderAt, size int64) error {
+	if size < 8 {
+		return pdfEncryptionUnknown
 	}
-	tail := bytes.TrimRightFunc(data, func(r rune) bool { return r <= 127 && pdfWhitespace(byte(r)) })
+	read := func(off, n int64) ([]byte, error) {
+		if off < 0 || n < 0 || off > size || n > size-off {
+			return nil, pdfEncryptionUnknown
+		}
+		b := make([]byte, int(n))
+		got, e := r.ReadAt(b, off)
+		if got != len(b) || (e != nil && e != io.EOF) {
+			return nil, pdfEncryptionUnknown
+		}
+		return b, nil
+	}
+	head, e := read(0, 5)
+	if e != nil || !bytes.Equal(head, []byte("%PDF-")) {
+		return pdfEncryptionUnknown
+	}
+	start := max(int64(0), size-(64<<10))
+	ending, e := read(start, size-start)
+	if e != nil {
+		return e
+	}
+	tail := bytes.TrimRightFunc(ending, func(r rune) bool { return r <= 127 && pdfWhitespace(byte(r)) })
 	if !bytes.HasSuffix(tail, []byte("%%EOF")) {
-		return duplexEncryptionUnknown
+		return pdfEncryptionUnknown
 	}
 	tail = bytes.TrimRightFunc(tail[:len(tail)-5], func(r rune) bool { return r <= 127 && pdfWhitespace(byte(r)) })
 	last := bytes.LastIndex(tail, []byte("startxref"))
 	if last < 0 || len(tail)-last > 1024 || (last > 0 && !pdfWhitespace(tail[last-1])) {
-		return duplexEncryptionUnknown
+		return pdfEncryptionUnknown
 	}
 	offset, e := pdfUnsigned(strings.TrimSpace(string(tail[last+len("startxref"):])))
 	if e != nil {
@@ -107,18 +136,21 @@ func checkDuplexEncryption(data []byte) error {
 	active := map[int]bool{}
 	var walk func(int) error
 	walk = func(off int) error {
-		if off <= 0 || off >= len(data) || active[off] || len(visited) >= 64 || ctx.Err() != nil {
-			return duplexEncryptionUnknown
+		if off <= 0 || int64(off) >= size || active[off] || len(visited) >= 64 || ctx.Err() != nil {
+			return pdfEncryptionUnknown
 		}
 		if visited[off] {
 			return nil
 		}
 		active[off] = true
 		defer delete(active, off)
-		end := min(len(data), off+(4<<20))
+		end := min(size, int64(off)+(4<<20))
 		// Maximum per cross-reference section is 4 MiB; no search of page
 		// content and no fallback xref repair/guessed offsets.
-		section := data[off:end]
+		section, e := read(int64(off), end-int64(off))
+		if e != nil {
+			return e
+		}
 		token := pdfToken(&section)
 		stream := token != "xref"
 		if stream {
@@ -126,7 +158,7 @@ func checkDuplexEncryption(data []byte) error {
 				return e
 			}
 			if _, e := pdfUnsigned(pdfToken(&section)); e != nil || pdfToken(&section) != "obj" {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 		} else {
 			for {
@@ -139,7 +171,7 @@ func checkDuplexEncryption(data []byte) error {
 				}
 				n, e := pdfUnsigned(pdfToken(&section))
 				if e != nil || n > 200000 || n > len(section)/3 || ctx.Err() != nil {
-					return duplexEncryptionUnknown
+					return pdfEncryptionUnknown
 				}
 				for i := 0; i < n; i++ {
 					if _, e = pdfUnsigned(pdfToken(&section)); e != nil {
@@ -150,14 +182,14 @@ func checkDuplexEncryption(data []byte) error {
 					}
 					t := pdfToken(&section)
 					if t != "n" && t != "f" {
-						return duplexEncryptionUnknown
+						return pdfEncryptionUnknown
 					}
 				}
 			}
 		}
 		section = skipPDFSpace(section)
 		if !bytes.HasPrefix(section, []byte("<<")) {
-			return duplexEncryptionUnknown
+			return pdfEncryptionUnknown
 		}
 		line := string(section[2:])
 		// Parse only top-level keys/values individually so duplicated keys or
@@ -168,7 +200,7 @@ func checkDuplexEncryption(data []byte) error {
 		seen := map[string]bool{}
 		for {
 			if ctx.Err() != nil || len(seen) > 512 {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			line = skipPDFSpaceString(line)
 			if strings.HasPrefix(line, ">>") {
@@ -176,26 +208,26 @@ func checkDuplexEncryption(data []byte) error {
 				break
 			}
 			if !strings.HasPrefix(line, "/") {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			k, e := model.ParseObjectContext(ctx, &line)
 			if e != nil {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			key, ok := k.(types.Name)
 			if !ok {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			if string(key) == "Encrypt" {
-				return duplexEncrypted
+				return pdfEncrypted
 			}
 			if seen[string(key)] {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			seen[string(key)] = true
 			v, e := model.ParseObjectContext(ctx, &line)
 			if e != nil {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 			dict[string(key)] = v
 		}
@@ -203,14 +235,14 @@ func checkDuplexEncryption(data []byte) error {
 			typ := dict.NameEntry("Type")
 			remainder := []byte(line)
 			if typ == nil || *typ != "XRef" || pdfToken(&remainder) != "stream" {
-				return duplexEncryptionUnknown
+				return pdfEncryptionUnknown
 			}
 		}
 		for _, key := range []string{"Prev", "XRefStm"} {
 			if v, ok := dict.Find(key); ok {
 				n, ok := v.(types.Integer)
 				if !ok || int(n) <= 0 {
-					return duplexEncryptionUnknown
+					return pdfEncryptionUnknown
 				}
 				if e := walk(int(n)); e != nil {
 					return e

@@ -13,9 +13,13 @@ import ReleasePanel from './ReleasePanel.vue'
 const api = desktop!
 const PageEditor = defineAsyncComponent(() => import('./PageEditor.vue'))
 const PDFComparison = defineAsyncComponent(() => import('./PDFComparison.vue'))
+const ScanCompressionPanel = defineAsyncComponent(() => import('./ScanCompressionPanel.vue'))
+const scanCompressionEditor=ref(0),scanCompressButton=ref<HTMLButtonElement>()
 const comparison = ref(0)
 const PageNumbersPanel = defineAsyncComponent(() => import('./PageNumbersPanel.vue'))
 const numberEditor = ref(0)
+const TextReviewPanel = defineAsyncComponent(() => import('./TextReviewPanel.vue'))
+const textEditor=ref(0)
 const finderOpen=ref(false)
 const DuplexMerge = defineAsyncComponent(() => import('./DuplexMerge.vue'))
 const duplexEditor=ref(0),mergeStyle=ref<'standard'|'duplex'>('standard')
@@ -24,17 +28,19 @@ const views: {id: View; title: string}[] = [
   {id:'convert',title:'文档转换'}, {id:'tasks',title:'任务中心'}, {id:'archive',title:'档案著录'}, {id:'release',title:'授权与更新'}
 ]
 const view = ref<View>('convert'), manual = ref<Tool | ''>(''), editor = ref(0)
-const editorActive=computed(()=>!!(editor.value||numberEditor.value||duplexEditor.value||comparison.value))
+const editorActive=computed(()=>!!(editor.value||numberEditor.value||duplexEditor.value||comparison.value||scanCompressionEditor.value||textEditor.value))
 const modalActive=computed(()=>editorActive.value||finderOpen.value)
 const convertButton=ref<HTMLButtonElement>(),toolSelector=ref<HTMLSelectElement>()
-async function closeEditor(which:'pages'|'numbers'|'duplex'|'compare'){
+async function closeEditor(which:'pages'|'numbers'|'duplex'|'compare'|'scan-compress'|'text'){
   if(which==='pages')editor.value=0
   if(which==='numbers')numberEditor.value=0
+  if(which==='text')textEditor.value=0
   if(which==='duplex')duplexEditor.value=0
   if(which==='compare')comparison.value=0
+  if(which==='scan-compress')scanCompressionEditor.value=0
   await nextTick()
   if(modalActive.value)return
-  const target=convertButton.value&&!convertButton.value.disabled?convertButton.value:toolSelector.value
+  const target=which==='scan-compress'&&scanCompressButton.value&&!scanCompressButton.value.disabled?scanCompressButton.value:convertButton.value&&!convertButton.value.disabled?convertButton.value:toolSelector.value
   target?.focus({preventScroll:true})
 }
 const pref = ref<Settings>({Mode:'quick',Dark:false}), ready = ref(false)
@@ -95,6 +101,7 @@ const reason = computed(() => {
   if(needsOcr.value && !ocrStatus.value?.Ready)return ocrHint.value
   if(['office','ocr','ofd','qc','table'].includes(id))return ''
   if(active.value.id==='compare')return k.PDF===2&&t.Count===2?'':'PDF 视觉对比需要恰好两份 PDF。'
+  if(id==='text-review')return t.Count===1&&(k.PDF===1||k.OFD===1)?'':'查看文字层需要单独选择一份 PDF 或 OFD。'
   if(k.PDF!==t.Count)return '此工具只接受 PDF，请按类型分批。'
   return id==='merge' ? (mergeStyle.value==='duplex'&&t.Count!==2?'正反面合并仅接受两份 PDF。':t.Count<2?'合并至少需要两份 PDF。':'') : (t.Count!==1?'此工具每次处理一份 PDF。':'')
 })
@@ -217,11 +224,16 @@ function batchSpec():BatchSpec{
   return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,ConvertOp:id,
     Image:{...imageOpts.value},Ocr:{...ocrOpts.value},Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
 }
+function openScanCompression(){
+  if(blocked.value||modalActive.value||reason.value||active.value.id!=='optimize'||!sourceReady.value)return
+  scanCompressionEditor.value=selected.value
+}
 async function convert(){
   if(blocked.value || modalActive.value || reason.value || view.value!=='convert' || !task.value)return
   const id=selected.value, op=active.value.id, count=task.value.Count, spec=batchSpec()
   if(op==='pages'||op==='raster'){editor.value=id;return}
   if(op==='page-numbers'){numberEditor.value=id;return}
+  if(op==='text-review'){textEditor.value=id;return}
   if(op==='merge'&&mergeStyle.value==='duplex'){duplexEditor.value=id;return}
   if(op==='compare'){comparison.value=id;return}
   busy.value=true;resetFeedback();progress.value='请选择保存位置…'
@@ -384,11 +396,12 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
       <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button ref="convertButton" class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
-        <p id="process-hint">{{reason || (active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
+        <p id="process-hint">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
         <button v-if="needsOcr && !ocrChecking && !ocrStatus?.Ready" :disabled="blocked" @click="checkOcr">重新检查 OCR</button>
         <button v-if="needsOffice && !officeChecking && !officeStatus?.Ready" :disabled="blocked" @click="checkOffice">重新检查 Office</button>
         <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
         <button v-if="busy && active.id==='qc'" @click="cancelProcess">取消质检</button>
+        <button v-if="hasChoice&&active.id==='optimize'" ref="scanCompressButton" :disabled="blocked||!!reason||modalActive" @click="openScanCompression">扫描图像压缩（有损）</button>
       </div>
     </div>
   </div>
@@ -427,7 +440,9 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
 <DuplexMerge v-if="duplexEditor" :id="duplexEditor" @close="closeEditor('duplex')"/>
 <PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="closeEditor('pages')"/>
 <PageNumbersPanel v-if="numberEditor" :id="numberEditor" @close="closeEditor('numbers')"/>
+<TextReviewPanel v-if="textEditor" :id="textEditor" @close="closeEditor('text')"/>
 <PDFComparison v-if="comparison" :id="comparison" @close="closeEditor('compare')"/>
+<ScanCompressionPanel v-if="scanCompressionEditor" :id="scanCompressionEditor" @close="closeEditor('scan-compress')"/>
 </template>
 <style scoped>
 .appbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:10px clamp(14px,3vw,38px);background:var(--paper);border-bottom:1px solid var(--edge)}
