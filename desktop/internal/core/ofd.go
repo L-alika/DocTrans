@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -115,20 +117,19 @@ func isVerticalBox(w, h float64, text string) bool {
 	return h > 2*w && len([]rune(text)) > 1
 }
 
-// buildOFD assembles the OFD container. IDs: 1.. page entries in
-// Document.xml, then per-object IDs allocated sequentially; MaxUnitID
-// covers every ID used.
+// buildOFD allocates document-wide IDs from one sequence: page entries,
+// shared resources, and all page objects. MaxUnitID is the highest allocated ID.
 func buildOFD(pages []ofdPage) ([]byte, error) {
 	if len(pages) == 0 {
 		return nil, errors.New("没有可生成 OFD 的页面")
 	}
-	const (
-		fontID       = 2
-		drawOpaqueID = 3
-		drawClearID  = 4
-	)
-	nextID := 5
+	nextID := 1
 	alloc := func() int { id := nextID; nextID++; return id }
+	pageIDs := make([]int, len(pages))
+	for i := range pageIDs {
+		pageIDs[i] = alloc()
+	}
+	fontID, drawOpaqueID, drawClearID := alloc(), alloc(), alloc()
 
 	type pageXML struct {
 		id      int
@@ -186,14 +187,14 @@ func buildOFD(pages []ofdPage) ([]byte, error) {
 		content.WriteString(`</ofd:PageBlock></ofd:Layer></ofd:Content>`)
 		area := fmt.Sprintf(`<ofd:Area><ofd:PhysicalBox>0 0 %s %s</ofd:PhysicalBox><ofd:ApplicationBox>0 0 %s %s</ofd:ApplicationBox></ofd:Area>`,
 			fnum(pg.pageWmm), fnum(pg.pageHmm), fnum(pg.pageWmm), fnum(pg.pageHmm))
-		pageXMLs = append(pageXMLs, pageXML{id: i + 1, content: area + content.String()})
+		pageXMLs = append(pageXMLs, pageXML{id: pageIDs[i], content: area + content.String()})
 	}
 	maxID := nextID - 1
 
 	docID := make([]byte, 16)
 	rand.Read(docID)
 	ofdXML := `<?xml version="1.0" encoding="UTF-8"?>` +
-		`<ofd:OFD xmlns:ofd="http://www.ofdspec.org/2016" Version="1.2" DocType="OFD"><ofd:DocBody><ofd:DocInfo>` +
+		`<ofd:OFD xmlns:ofd="http://www.ofdspec.org/2016" Version="1.0" DocType="OFD"><ofd:DocBody><ofd:DocInfo>` +
 		`<ofd:DocID>` + hex.EncodeToString(docID) + `</ofd:DocID>` +
 		`<ofd:CreationDate>` + time.Now().Format("2006-01-02") + `</ofd:CreationDate>` +
 		`<ofd:Creator>DocTrans</ofd:Creator></ofd:DocInfo>` +
@@ -203,12 +204,13 @@ func buildOFD(pages []ofdPage) ([]byte, error) {
 	var docXML strings.Builder
 	docXML.WriteString(`<?xml version="1.0" encoding="UTF-8"?>`)
 	docXML.WriteString(`<ofd:Document xmlns:ofd="http://www.ofdspec.org/2016"><ofd:CommonData>`)
+	fmt.Fprintf(&docXML, `<ofd:MaxUnitID>%d</ofd:MaxUnitID>`, maxID)
 	fmt.Fprintf(&docXML, `<ofd:PageArea><ofd:PhysicalBox>0 0 %s %s</ofd:PhysicalBox><ofd:ApplicationBox>0 0 %s %s</ofd:ApplicationBox></ofd:PageArea>`,
 		fnum(first.pageWmm), fnum(first.pageHmm), fnum(first.pageWmm), fnum(first.pageHmm))
 	docXML.WriteString(`<ofd:PublicRes>PublicRes.xml</ofd:PublicRes><ofd:DocumentRes>DocumentRes.xml</ofd:DocumentRes>`)
-	fmt.Fprintf(&docXML, `<ofd:MaxUnitID>%d</ofd:MaxUnitID></ofd:CommonData><ofd:Pages>`, maxID)
-	for i := range pages {
-		fmt.Fprintf(&docXML, `<ofd:Page ID="%d" BaseLoc="Pages/Page_%d/Content.xml"/>`, i+1, i)
+	docXML.WriteString(`</ofd:CommonData><ofd:Pages>`)
+	for i, pg := range pageXMLs {
+		fmt.Fprintf(&docXML, `<ofd:Page ID="%d" BaseLoc="Pages/Page_%d/Content.xml"/>`, pg.id, i)
 	}
 	docXML.WriteString(`</ofd:Pages></ofd:Document>`)
 
@@ -264,8 +266,8 @@ func buildOFD(pages []ofdPage) ([]byte, error) {
 // validateOFD checks the container the way the old OfdValidator did,
 // plus resource references: ZIP entries unique and readable, OFD.xml /
 // Document.xml / every Content.xml well-formed, page count matches,
-// every MultiMedia file present, every ImageObject ResourceID and
-// TextObject Font defined.
+// every MultiMedia file present, global IDs and typed references valid,
+// exact MaxUnitID, and the generated GB/T 33190-2016 declaration/ordering.
 func validateOFD(data []byte, expectedPages int) error {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -284,14 +286,11 @@ func validateOFD(data []byte, expectedPages int) error {
 		if err != nil {
 			return fmt.Errorf("OFD 条目损坏（%s）：%w", f.Name, err)
 		}
-		buf := make([]byte, 65536)
-		for {
-			_, err := rc.Read(buf)
-			if err != nil {
-				break
-			}
+		_, readErr := io.Copy(io.Discard, rc)
+		closeErr := rc.Close()
+		if readErr != nil || closeErr != nil {
+			return fmt.Errorf("OFD ZIP 条目读取失败：%s：%w", f.Name, errors.Join(readErr, closeErr))
 		}
-		rc.Close()
 	}
 	readXML := func(name string) ([]byte, error) {
 		f := entries[name]
@@ -311,7 +310,7 @@ func validateOFD(data []byte, expectedPages int) error {
 		for {
 			_, err := dec.Token()
 			if err != nil {
-				if err.Error() == "EOF" {
+				if err == io.EOF {
 					break
 				}
 				return nil, fmt.Errorf("OFD XML 不合法（%s）：%w", name, err)
@@ -319,11 +318,20 @@ func validateOFD(data []byte, expectedPages int) error {
 		}
 		return buf.Bytes(), nil
 	}
-	if _, err := readXML("OFD.xml"); err != nil {
+	ofdData, err := readXML("OFD.xml")
+	if err != nil {
 		return err
 	}
 	docData, err := readXML("Doc_0/Document.xml")
 	if err != nil {
+		return err
+	}
+	declared, err := ofdGeneratedDeclaration(ofdData, docData)
+	if err != nil {
+		return err
+	}
+	identities := ofdGeneratedIDs{ids: make(map[uint64]ofdGeneratedIdentity)}
+	if err := identities.collect(docData, "Doc_0/Document.xml"); err != nil {
 		return err
 	}
 	pageLocs := xmlAttrs(docData, "Page", "BaseLoc")
@@ -337,11 +345,14 @@ func validateOFD(data []byte, expectedPages int) error {
 	if err != nil {
 		return err
 	}
-	mediaIDs := map[string]bool{}
-	for _, id := range xmlAttrs(resData, "MultiMedia", "ID") {
-		mediaIDs[id] = true
+	if err := identities.collect(resData, "Doc_0/DocumentRes.xml"); err != nil {
+		return err
 	}
-	for _, name := range xmlElemTexts(resData, "MediaFile") {
+	mediaFiles := xmlElemTexts(resData, "MediaFile")
+	if len(mediaFiles) != len(xmlAttrs(resData, "MultiMedia", "ID")) {
+		return errors.New("OFD 图片资源缺少文件入口")
+	}
+	for _, name := range mediaFiles {
 		if entries["Doc_0/Res/"+name] == nil {
 			return fmt.Errorf("OFD 资源文件缺失：Doc_0/Res/%s", name)
 		}
@@ -350,27 +361,182 @@ func validateOFD(data []byte, expectedPages int) error {
 	if err != nil {
 		return err
 	}
-	fontIDs := map[string]bool{}
-	for _, id := range xmlAttrs(pubData, "Font", "ID") {
-		fontIDs[id] = true
+	if err := identities.collect(pubData, "Doc_0/PublicRes.xml"); err != nil {
+		return err
 	}
 	for _, loc := range pageLocs {
 		content, err := readXML("Doc_0/" + loc)
 		if err != nil {
 			return err
 		}
-		for _, rid := range xmlAttrs(content, "ImageObject", "ResourceID") {
-			if !mediaIDs[rid] {
-				return fmt.Errorf("OFD 页面引用了未定义的图片资源 ID %s", rid)
+		if err := identities.collect(content, "Doc_0/"+loc); err != nil {
+			return err
+		}
+	}
+	return identities.validate(declared)
+}
+
+// ID checking is intentionally limited to the single-document export profile
+// produced by buildOFD, not a general-purpose OFD reader or an XSD validator.
+// GB/T 33190-2016 tables 2/6 and appendices A.1/A.2 require the document-wide
+// positive ST_ID space, MaxUnitID and CommonData order, and version 1.0.
+type ofdGeneratedIdentity struct {
+	kind, part string
+}
+type ofdGeneratedReference struct {
+	id                    uint64
+	kind, part, attribute string
+}
+type ofdGeneratedIDs struct {
+	ids  map[uint64]ofdGeneratedIdentity
+	refs []ofdGeneratedReference
+	max  uint64
+}
+
+func parseOFDUnitID(s string) (uint64, error) {
+	n, err := strconv.ParseUint(strings.TrimSpace(s), 10, 32)
+	if err != nil || n == 0 {
+		return 0, fmt.Errorf("OFD 标识必须为非零无符号 32 位整数：%q", s)
+	}
+	return n, nil
+}
+
+func (v *ofdGeneratedIDs) collect(data []byte, part string) error {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		elem, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		kind := elem.Name.Local
+		attrs := map[string]string{}
+		for _, a := range elem.Attr {
+			if a.Name.Space == "" {
+				if _, exists := attrs[a.Name.Local]; exists {
+					return fmt.Errorf("OFD 重复 XML 属性：%s %s", part, a.Name.Local)
+				}
+				attrs[a.Name.Local] = a.Value
 			}
 		}
-		for _, fid := range xmlAttrs(content, "TextObject", "Font") {
-			if !fontIDs[fid] {
-				return fmt.Errorf("OFD 页面引用了未定义的字体 ID %s", fid)
+		// In this profile the Page element in Document.xml defines the page
+		// ID; the root in each Content.xml describes that same page, not a
+		// second object. Resources and graphics each define their own ID.
+		required := kind == "Page" && part == "Doc_0/Document.xml"
+		if required && strings.TrimSpace(attrs["BaseLoc"]) == "" {
+			return fmt.Errorf("OFD 页面缺少 BaseLoc：%s", part)
+		}
+		switch kind {
+		case "Font", "DrawParam", "MultiMedia", "Layer", "PageBlock", "ImageObject", "TextObject", "PathObject", "CompositeObject":
+			required = true
+		}
+		raw, hasID := attrs["ID"]
+		if required || hasID {
+			id, err := parseOFDUnitID(raw)
+			if err != nil {
+				return fmt.Errorf("%s %s: %w", part, kind, err)
 			}
+			if previous, exists := v.ids[id]; exists {
+				return fmt.Errorf("OFD 重复标识 %d：%s/%s，%s/%s", id, previous.part, previous.kind, part, kind)
+			}
+			v.ids[id] = ofdGeneratedIdentity{kind, part}
+			if id > v.max {
+				v.max = id
+			}
+		}
+		addRef := func(attr, target, resourcePart string, must bool) error {
+			raw, present := attrs[attr]
+			if !must && !present {
+				return nil
+			}
+			id, err := parseOFDUnitID(raw)
+			if err != nil {
+				return fmt.Errorf("%s %s.%s: %w", part, kind, attr, err)
+			}
+			v.refs = append(v.refs, ofdGeneratedReference{id, target, resourcePart, part + " " + kind + "." + attr})
+			return nil
+		}
+		if kind == "ImageObject" {
+			if err := addRef("ResourceID", "MultiMedia", "Doc_0/DocumentRes.xml", true); err != nil {
+				return err
+			}
+		}
+		if kind == "TextObject" {
+			if err := addRef("Font", "Font", "Doc_0/PublicRes.xml", true); err != nil {
+				return err
+			}
+		}
+		// This exporter uses an explicit draw parameter for each image and
+		// transparent text object, although it is optional in generic OFD.
+		if err := addRef("DrawParam", "DrawParam", "Doc_0/DocumentRes.xml", kind == "ImageObject" || kind == "TextObject"); err != nil {
+			return err
+		}
+	}
+}
+
+func (v *ofdGeneratedIDs) validate(declared uint64) error {
+	if declared != v.max {
+		return fmt.Errorf("OFD MaxUnitID=%d，与实际最大标识 %d 不一致", declared, v.max)
+	}
+	for _, ref := range v.refs {
+		id, exists := v.ids[ref.id]
+		if !exists || id.kind != ref.kind || id.part != ref.part {
+			return fmt.Errorf("OFD 引用未定义或类型错误：%s=%d（应为 %s）", ref.attribute, ref.id, ref.kind)
 		}
 	}
 	return nil
+}
+
+func ofdGeneratedDeclaration(ofdData, docData []byte) (uint64, error) {
+	const ns = "http://www.ofdspec.org/2016"
+	var root struct {
+		XMLName xml.Name
+		Version string `xml:"Version,attr"`
+		DocType string `xml:"DocType,attr"`
+		Body    []struct {
+			Root string `xml:"DocRoot"`
+		} `xml:"DocBody"`
+	}
+	if err := xml.Unmarshal(ofdData, &root); err != nil {
+		return 0, err
+	}
+	if root.XMLName != (xml.Name{Space: ns, Local: "OFD"}) || root.Version != "1.0" || root.DocType != "OFD" || len(root.Body) != 1 || strings.TrimSpace(root.Body[0].Root) != "Doc_0/Document.xml" {
+		return 0, errors.New("OFD 版本声明或文档入口不符合 GB/T 33190-2016 输出格式")
+	}
+	var doc struct {
+		XMLName xml.Name
+		Common  []struct {
+			Children []struct {
+				XMLName xml.Name
+				Text    string `xml:",chardata"`
+			} `xml:",any"`
+		} `xml:"CommonData"`
+	}
+	if err := xml.Unmarshal(docData, &doc); err != nil {
+		return 0, err
+	}
+	// buildOFD emits exactly one PageArea and resource file of each kind.
+	// The mandatory MaxUnitID must be the first CommonData child (A.2).
+	want := []string{"MaxUnitID", "PageArea", "PublicRes", "DocumentRes"}
+	if doc.XMLName != (xml.Name{Space: ns, Local: "Document"}) || len(doc.Common) != 1 || len(doc.Common[0].Children) != len(want) {
+		return 0, errors.New("OFD CommonData 结构不完整")
+	}
+	children := doc.Common[0].Children
+	for i, name := range want {
+		if children[i].XMLName != (xml.Name{Space: ns, Local: name}) {
+			return 0, fmt.Errorf("OFD CommonData 第 %d 个节点应为 %s", i+1, name)
+		}
+	}
+	if strings.TrimSpace(children[2].Text) != "PublicRes.xml" || strings.TrimSpace(children[3].Text) != "DocumentRes.xml" {
+		return 0, errors.New("OFD CommonData 资源入口不匹配")
+	}
+	return parseOFDUnitID(children[0].Text)
 }
 
 func xmlAttrs(data []byte, elem, attr string) []string {
@@ -428,10 +594,22 @@ func ofdImagePages(engine OcrEngine, file File, opts OfdOptions, tmpDir string) 
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := decodeImage(data)
+	var pages []ofdPage
+	_, err = visitFrames(data, func(img image.Image) error {
+		one, e := ofdRasterFrame(engine, img, opts, tmpDir)
+		if e == nil {
+			pages = append(pages, one...)
+		}
+		return e
+	})
 	if err != nil {
 		return nil, err
 	}
+	return pages, nil
+}
+
+func ofdRasterFrame(engine OcrEngine, img image.Image, opts OfdOptions, tmpDir string) ([]ofdPage, error) {
+	var err error
 	b := img.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 || int64(b.Dx())*int64(b.Dy()) > 80000000 {
 		return nil, errors.New("单张图片超过 8000 万像素或尺寸无效")
@@ -455,29 +633,16 @@ func ofdImagePages(engine OcrEngine, file File, opts OfdOptions, tmpDir string) 
 		items: items}}, nil
 }
 
-// ofdPdfPages reuses the OCR PDF path for scanned PDFs. In
-// single-layer mode a vector PDF falls back to LibreOffice rendering
-// when available; otherwise it fails with a clear message.
-func ofdPdfPages(engine OcrEngine, file File, opts OfdOptions, tmpDir string,
-	step func(string), cancelled func() bool) ([]ofdPage, error) {
+// Rebuild searchable output only when an existing text layer is not at risk.
+func ofdPdfPages(engine OcrEngine, file File, opts OfdOptions, tmpDir string, step func(string), cancelled func() bool) ([]ofdPage, error) {
 	if opts.Mode == "double" {
-		pages, err := ocrPdfFile(engine, file, OcrOptions{DPI: opts.DPI, Deskew: opts.Deskew}, tmpDir, step, cancelled)
-		if err != nil {
-			return nil, err
+		p, e := ocrPdfFile(engine, file, OcrOptions{DPI: opts.DPI, Deskew: opts.Deskew}, tmpDir, step, cancelled)
+		if e != nil {
+			return nil, e
 		}
-		return ocrPagesToOfd(pages), nil
+		return ocrPagesToOfd(p), nil
 	}
-	pages, err := extractPdfPages(file, tmpDir, step, cancelled)
-	if err == nil {
-		return pages, nil
-	}
-	if !errors.Is(err, errNoPageImage) {
-		return nil, err
-	}
-	if _, lerr := findLibreOffice(); lerr != nil {
-		return nil, fmt.Errorf("该 PDF 没有可提取的扫描图（矢量 PDF），渲染需要 LibreOffice：%w", lerr)
-	}
-	return renderPdfToOfdPages(file.Path, 200, tmpDir, step, cancelled)
+	return singleLayerPDF(file, opts.DPI, step, cancelled)
 }
 
 func ocrPagesToOfd(pages []ocrPage) []ofdPage {
@@ -487,33 +652,6 @@ func ocrPagesToOfd(pages []ocrPage) []ofdPage {
 			pageWmm: p.pageW * 25.4 / 72, pageHmm: p.pageH * 25.4 / 72, items: p.items}
 	}
 	return out
-}
-
-var errNoPageImage = errors.New("no page image")
-
-// extractPdfPages builds OFD pages from each PDF page's largest
-// embedded image without OCR (single-layer scanned PDF).
-func extractPdfPages(file File, tmpDir string, step func(string), cancelled func() bool) ([]ofdPage, error) {
-	pages, err := extractPdfImages(file, step, cancelled)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ofdPage, 0, len(pages))
-	for _, p := range pages {
-		jpegData, err := encodeJPEG(p.img)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ofdPage{imgData: jpegData, imgFormat: "JPEG",
-			imgW: p.img.Bounds().Dx(), imgH: p.img.Bounds().Dy(),
-			pageWmm: p.pageWpt * 25.4 / 72, pageHmm: p.pageHpt * 25.4 / 72})
-	}
-	return out, nil
-}
-
-type pdfPageImage struct {
-	img              *image.NRGBA
-	pageWpt, pageHpt float64
 }
 
 // RunOfd converts a batch of images/PDFs to single- or double-layer

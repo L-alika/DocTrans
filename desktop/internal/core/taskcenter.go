@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -135,20 +137,23 @@ func (s BatchSpec) outputExt(srcPath string) string {
 }
 
 type BatchItem struct {
-	Path       string
-	Name       string
-	Kind       string
-	Size       int64
-	Status     string // pending | running | done | failed
-	Error      string
-	OutputName string
-	OutputPath string
-	Attempts   int
-	Pages      int
-	Bytes      int64
-	StartedAt  string
-	FinishedAt string
-	Preview    []TableSheet // table tasks only, capped
+	// SHA-256 of the published product. A legacy record lacking this proof cannot move a source.
+	OutputSHA256  string
+	WatchSnapshot string
+	Path          string
+	Name          string
+	Kind          string
+	Size          int64
+	Status        string // pending | running | done | failed
+	Error         string
+	OutputName    string
+	OutputPath    string
+	Attempts      int
+	Pages         int
+	Bytes         int64
+	StartedAt     string
+	FinishedAt    string
+	Preview       []TableSheet // table tasks only, capped
 }
 
 type BatchTask struct {
@@ -199,7 +204,9 @@ type convertOutcome struct {
 }
 
 type TaskCenter struct {
-	dir string
+	dir                       string
+	storeFile                 string
+	history, misplacedHistory []*BatchTask
 
 	mu       sync.Mutex
 	tasks    []*BatchTask
@@ -233,10 +240,25 @@ const maxKeptTasks = 100
 // paused with its in-flight file reset to pending.
 func NewTaskCenter(dir string) (*TaskCenter, error) {
 	c := &TaskCenter{
-		dir: dir, controls: map[string]*batchControl{},
+		dir: dir, storeFile: "tasks.json", controls: map[string]*batchControl{},
 		engineFactory: StartOcrEngine, now: time.Now,
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "tasks.json"))
+	// Optional archived history can never prevent the live task queue starting.
+	if e := c.ReloadLegacyHistory(); e != nil {
+		c.history = []*BatchTask{{ID: "legacy:unreadable", Name: "旧版任务记录", Status: "archived", Source: legacyTaskSource, Message: "只读历史无法读取，当前任务不受影响：" + e.Error()}}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, c.storeFile))
+	if err == nil && bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		// Recover earlier builds which copied a Java array to tasks.json.
+		// Preserve those bytes in place. New tasks use a separate file.
+		rows, e := parseLegacyHistory(data)
+		if e != nil {
+			return nil, e
+		}
+		c.misplacedHistory = rows
+		c.storeFile = "tasks-v1.json"
+		data, err = os.ReadFile(filepath.Join(dir, c.storeFile))
+	}
 	if os.IsNotExist(err) {
 		return c, nil
 	}
@@ -305,7 +327,7 @@ func (c *TaskCenter) persistLocked() error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), filepath.Join(c.dir, "tasks.json")); err != nil {
+	if err := os.Rename(f.Name(), filepath.Join(c.dir, c.storeFile)); err != nil {
 		return err
 	}
 	c.lastPersist = time.Now()
@@ -422,7 +444,7 @@ func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 	for _, f := range files {
 		item := BatchItem{
 			Path: f.Path, Name: filepath.Base(f.Path), Kind: f.Kind,
-			Size: f.Size, Status: "pending",
+			Size: f.Size, Status: "pending", WatchSnapshot: f.snapshotPath,
 		}
 		if ext := spec.outputExt(f.Path); ext != "" {
 			item.OutputName = uniqueName(used, item.Name, ext, "output")
@@ -466,6 +488,16 @@ func (c *TaskCenter) List() []BatchTask {
 	for i := len(c.tasks) - 1; i >= 0; i-- {
 		out = append(out, snapshotTask(c.tasks[i]))
 	}
+	seen := map[string]bool{}
+	for _, set := range [][]*BatchTask{c.history, c.misplacedHistory} {
+		for i := len(set) - 1; i >= 0; i-- {
+			t := set[i]
+			if !seen[t.ID] {
+				out = append(out, snapshotTask(t))
+				seen[t.ID] = true
+			}
+		}
+	}
 	return out
 }
 
@@ -473,6 +505,9 @@ func (c *TaskCenter) Get(id string) (BatchTask, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t := c.findLocked(id); t != nil {
+		return snapshotTask(t), true
+	}
+	if t := c.historyByID(id); t != nil {
 		return snapshotTask(t), true
 	}
 	return BatchTask{}, false
@@ -498,6 +533,10 @@ func (c *TaskCenter) findLocked(id string) *BatchTask {
 //   - delete: removes the record only, never the products.
 func (c *TaskCenter) Control(id, action string) error {
 	c.mu.Lock()
+	if c.historyByID(id) != nil {
+		c.mu.Unlock()
+		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
+	}
 	t := c.findLocked(id)
 	if t == nil {
 		c.mu.Unlock()
@@ -608,6 +647,10 @@ func (c *TaskCenter) Control(id, action string) error {
 // touching the rest of the batch.
 func (c *TaskCenter) RetryItem(id string, index int) error {
 	c.mu.Lock()
+	if c.historyByID(id) != nil {
+		c.mu.Unlock()
+		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
+	}
 	t := c.findLocked(id)
 	if t == nil {
 		c.mu.Unlock()
@@ -648,6 +691,10 @@ func (c *TaskCenter) RetryItem(id string, index int) error {
 // Start launches a freshly created task.
 func (c *TaskCenter) Start(id string) error {
 	c.mu.Lock()
+	if c.historyByID(id) != nil {
+		c.mu.Unlock()
+		return errors.New("旧版记录只读，不能执行或删除；如需转换，请新建任务")
+	}
 	t := c.findLocked(id)
 	if t == nil {
 		c.mu.Unlock()
@@ -777,13 +824,36 @@ func (c *TaskCenter) run(id string) {
 	defer c.wg.Done()
 	c.execMu.Lock()
 	defer c.execMu.Unlock()
+	// Do not publish a terminal status before the worker has released its
+	// files and retry ownership. An immediate retry from the actual UI must
+	// see the same state that the terminal event just advertised.
+	finalize := false
+	stopReason := ""
 	defer func() {
 		c.mu.Lock()
-		if ctl := c.controls[id]; ctl != nil {
+		t := c.findLocked(id)
+		ctl := c.controls[id]
+		if ctl != nil {
 			ctl.started = false
 			ctl.onlyIndex = -1
 		}
+		emit := false
+		if t != nil {
+			if finalize || (stopReason != "" && ctl != nil && ctl.cancelled) {
+				c.finishLocked(t, ctl)
+				emit = true
+			} else if stopReason != "" {
+				t.Status = "paused"
+				t.Message = stopReason
+				t.UpdatedAt = c.stamp()
+				c.persistLocked()
+				emit = true
+			}
+		}
 		c.mu.Unlock()
+		if emit {
+			c.notify(t)
+		}
 	}()
 
 	c.mu.Lock()
@@ -797,17 +867,17 @@ func (c *TaskCenter) run(id string) {
 	c.mu.Unlock()
 
 	if _, cancelled := c.flags(id); cancelled {
-		c.finish(id)
+		finalize = true
 		return
 	}
 	if !c.waitWhilePaused(id) {
-		c.finish(id)
+		finalize = true
 		return
 	}
 	c.setStatus(id, "running", "处理中…")
 
 	if err := os.MkdirAll(outDir, 0700); err != nil {
-		c.setStatus(id, "paused", "输出目录不可用："+err.Error()+"（修好后可继续）")
+		stopReason = "输出目录不可用：" + err.Error() + "（修好后可继续）"
 		return
 	}
 
@@ -817,7 +887,7 @@ func (c *TaskCenter) run(id string) {
 	if spec.needsOcr() {
 		eng, err := c.engineFactory()
 		if err != nil {
-			c.setStatus(id, "paused", err.Error()+"（组件就绪后点继续）")
+			stopReason = err.Error() + "（组件就绪后点继续）"
 			return
 		}
 		engine = eng
@@ -825,19 +895,22 @@ func (c *TaskCenter) run(id string) {
 	}
 	if spec.Op == "office" {
 		if _, err := findLibreOffice(); err != nil {
-			c.setStatus(id, "paused", err.Error()+"（装好后点继续）")
+			stopReason = err.Error() + "（装好后点继续）"
 			return
 		}
 	}
 
 	if spec.Op == "convert" {
 		c.runConvert(id, spec, outDir)
-		c.finish(id)
+		finalize = true
 		return
 	}
 
-	workRoot := filepath.Join(outDir, ".work-"+id)
-	os.MkdirAll(workRoot, 0700)
+	workRoot, workErr := os.MkdirTemp(outDir, ".doctrans-work-*")
+	if workErr != nil {
+		stopReason = "无法准备临时工作目录：" + workErr.Error()
+		return
+	}
 	defer os.RemoveAll(workRoot)
 
 	for {
@@ -902,21 +975,39 @@ func (c *TaskCenter) run(id string) {
 		if convert == nil {
 			convert = convertOneReal
 		}
+		sourcePath := item.Path
+		if item.WatchSnapshot != "" {
+			sourcePath = item.WatchSnapshot
+		}
 		outcome, err := convert(spec,
-			File{Path: item.Path, Kind: item.Kind, Size: item.Size},
+			File{Path: sourcePath, Kind: item.Kind, Size: item.Size},
 			workDir, engine,
 			func(step string) { c.stepMessage(id, step) },
 			func() bool { _, cancelled := c.flags(id); return cancelled })
 		os.RemoveAll(workDir)
 
-		_, cancelled := c.flags(id)
-		var outPath string
+		var tmp, outPath string
+		var digest string
 		if err == nil {
-			outPath = filepath.Join(outDir, item.OutputName)
-			err = writeFileAtomic(outPath, outcome.data)
+			tmp, err = stageProduct(outDir, bytes.NewReader(outcome.data))
+			if err == nil {
+				digest = fmt.Sprintf("%x", sha256.Sum256(outcome.data))
+			}
 		}
-
+		// Serialize only the publication with cancel. Expensive writes and
+		// fsync happen before the lock; a cancelled job leaves no product.
 		c.mu.Lock()
+		cancelled := c.controls[id] == nil || c.controls[id].cancelled
+		if err == nil {
+			if cancelled {
+				err = errors.New("任务已取消，未写入输出")
+			} else {
+				outPath, err = publishAvailable(tmp, filepath.Join(outDir, item.OutputName))
+			}
+		}
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
 		t = c.findLocked(id)
 		if t == nil {
 			c.mu.Unlock()
@@ -928,6 +1019,8 @@ func (c *TaskCenter) run(id string) {
 		case err == nil:
 			it.Status = "done"
 			it.OutputPath = outPath
+			it.OutputName = filepath.Base(outPath)
+			it.OutputSHA256 = digest
 			it.Pages = outcome.pages
 			it.Bytes = int64(len(outcome.data))
 			it.Preview = outcome.preview
@@ -954,7 +1047,7 @@ func (c *TaskCenter) run(id string) {
 			break
 		}
 	}
-	c.finish(id)
+	finalize = true
 }
 
 // runConvert executes a whole-batch PDF operation (images/merge/split/
@@ -1012,15 +1105,8 @@ func (c *TaskCenter) runConvert(id string, spec BatchSpec, outDir string) {
 	c.notify(t)
 }
 
-// finish computes the terminal status from item states.
-func (c *TaskCenter) finish(id string) {
-	c.mu.Lock()
-	t := c.findLocked(id)
-	if t == nil {
-		c.mu.Unlock()
-		return
-	}
-	ctl := c.controls[id]
+// finishLocked commits item totals while retry ownership is released under the same lock.
+func (c *TaskCenter) finishLocked(t *BatchTask, ctl *batchControl) {
 	t.recount()
 	switch {
 	case ctl != nil && ctl.cancelled:
@@ -1042,27 +1128,6 @@ func (c *TaskCenter) finish(id string) {
 	}
 	t.UpdatedAt = c.stamp()
 	c.persistLocked()
-	c.mu.Unlock()
-	c.notify(t)
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".doctrans-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(f.Name(), 0600); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
 }
 
 // convertOneReal converts a single file for the per-file task types,
@@ -1073,7 +1138,7 @@ func convertOneReal(spec BatchSpec, file File, workDir string, engine OcrEngine,
 	switch spec.Op {
 	case "process":
 		data, _, err := processOne(file, spec.Image)
-		return convertOutcome{data: data, pages: 1}, err
+		return convertOutcome{data: data, pages: productPageCount(data)}, err
 	case "ocr":
 		var pages []ocrPage
 		var err error
@@ -1114,7 +1179,7 @@ func convertOneReal(spec BatchSpec, file File, workDir string, engine OcrEngine,
 		var pages []ocrPage
 		var err error
 		if strings.EqualFold(filepath.Ext(file.Path), ".pdf") {
-			pages, err = ocrPdfFile(engine, file, ocrOpts, workDir, step, cancelled)
+			pages, err = recognizePDF(engine, file, ocrOpts, workDir, false, step, cancelled)
 		} else {
 			pages, err = ocrImageFile(engine, file, ocrOpts, workDir)
 		}
@@ -1165,28 +1230,9 @@ func convertOfficeOne(spec BatchSpec, file File, workDir string, engine OcrEngin
 		n, _ := api.PageCountFile(pdfPath)
 		return convertOutcome{data: data, pages: n}, nil
 	}
-	pages, err := renderPdfToOfdPages(pdfPath, 200, workDir, step, cancelled)
+	pages, err := officePDFPages(engine, pdfPath, spec.Office, workDir, step, cancelled)
 	if err != nil {
 		return convertOutcome{}, err
-	}
-	if spec.Office.Output == "ofd-double" {
-		for pi := range pages {
-			img, _, err := decodeImage(pages[pi].imgData)
-			if err != nil {
-				return convertOutcome{}, err
-			}
-			final, items, err := recognizePage(engine, toNRGBA(img), workDir, spec.Office.Deskew)
-			if err != nil {
-				return convertOutcome{}, err
-			}
-			jpegData, err := encodeJPEG(final)
-			if err != nil {
-				return convertOutcome{}, err
-			}
-			pages[pi].imgData = jpegData
-			pages[pi].imgW, pages[pi].imgH = final.Bounds().Dx(), final.Bounds().Dy()
-			pages[pi].items = items
-		}
 	}
 	data, err := buildOFD(pages)
 	if err == nil {

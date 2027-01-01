@@ -1,175 +1,258 @@
 <script setup lang="ts">
-import {defineAsyncComponent,computed,ref,onMounted,onUnmounted} from 'vue'
-import {FolderOpen,Plus,Check,Moon,Sun,ArrowRightLeft,Layers,FileImage,Images,Combine,Scissors,Minimize2,ChevronUp,ChevronDown,SlidersHorizontal,ScanText,FileArchive,FileSpreadsheet,ClipboardCheck,Archive,Table,ListTodo,KeyRound} from 'lucide-vue-next'
-import {desktop,type Task,type Row,type Settings,type ImageOptions,type OcrOptions,type OcrStatus,type OfdOptions,type OfficeOptions,type OfficeStatus,type QcOptions,type QcReport,type TableOptions,type BatchSpec} from './bridge'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { ArrowRightLeft, ChevronDown, ChevronUp, FolderOpen, Moon, Plus, Sun } from 'lucide-vue-next'
+import { desktop, type Task, type Row, type Settings, type ImageOptions, type OcrOptions, type OcrStatus, type OfdOptions, type OfficeOptions, type OfficeStatus, type QcOptions, type QcReport, type TableOptions, type BatchSpec } from './bridge'
+import { checkImageBatch, imageProblem, leaf, modes, recommend, toolGroups, tools, type Mode, type Tool } from './conversionDesk'
 import ArchivePanel from './ArchivePanel.vue'
 import TaskPanel from './TaskPanel.vue'
 import ReleasePanel from './ReleasePanel.vue'
-const api=desktop!
-const PageEditor=defineAsyncComponent(()=>import('./PageEditor.vue'))
-const editor=ref(0)
-const tools=[
- {id:'pages',icon:Layers,title:'页面管理',desc:'排序、旋转、提取和删除'},
- {id:'images',icon:Images,title:'图片转 PDF',desc:'JPG、PNG 合成一份文档'},
- {id:'raster',icon:FileImage,title:'PDF 转图片',desc:'逐页导出 PNG、JPG'},
- {id:'merge',icon:Combine,title:'合并 PDF',desc:'按列表顺序合并多份 PDF'},
- {id:'split',icon:Scissors,title:'拆分 PDF',desc:'将一份 PDF 逐页保存'},
- {id:'optimize',icon:Minimize2,title:'压缩 PDF',desc:'优化结构，保留原图质量'},
- {id:'process',icon:SlidersHorizontal,title:'图片处理',desc:'批量压缩、转换、增强扫描件'},
- {id:'ocr',icon:ScanText,title:'OCR 双层 PDF',desc:'图片/PDF 识别生成可搜索 PDF'},
- {id:'ofd',icon:FileArchive,title:'OFD 输出',desc:'图片/PDF 生成单层或双层 OFD'},
- {id:'office',icon:FileSpreadsheet,title:'Office 转换',desc:'Word/Excel/PPT 转 PDF 或 OFD'},
- {id:'qc',icon:ClipboardCheck,title:'转换前质检',desc:'DPI、空白页、模糊检测报告'},
- {id:'archive',icon:Archive,title:'档案著录',desc:'元数据模板、批量著录、档号规则'},
- {id:'table',icon:Table,title:'表格识别',desc:'OCR 表格转 Excel/CSV'},
- {id:'tasks',icon:ListTodo,title:'任务中心',desc:'任务续跑、文件夹监控、全文检索'},
- {id:'release',icon:KeyRound,title:'授权与更新',desc:'授权激活、检查更新、旧版迁移'}
+
+const api = desktop!
+const PageEditor = defineAsyncComponent(() => import('./PageEditor.vue'))
+type View = 'convert' | 'tasks' | 'archive' | 'release'
+const views: {id: View; title: string}[] = [
+  {id:'convert',title:'文档转换'}, {id:'tasks',title:'任务中心'}, {id:'archive',title:'档案著录'}, {id:'release',title:'授权与更新'}
 ]
-const active=ref(tools[1]), busy=ref(false), progress=ref(''), result=ref('')
-const ocrOpts=ref<OcrOptions>({DPI:300,Deskew:true})
-const ocrStatus=ref<OcrStatus|null>(null)
-const ofdOpts=ref<OfdOptions>({Mode:'double',DPI:300,Deskew:true})
-const officeOpts=ref<OfficeOptions>({Output:'pdf',Deskew:true})
-const officeStatus=ref<OfficeStatus|null>(null)
-const qcOpts=ref<QcOptions>({DpiWarn:200,DpiFail:150,BlankPercent:0.1,NearBlankPercent:1,BlurWarn:500,BlurFail:100,MaxPages:100})
-const qcReport=ref<QcReport|null>(null)
-const tableOpts=ref<TableOptions>({Format:'xlsx',Deskew:true})
-const imageOpts=ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
-const reason=computed(()=>{
- const t=task.value
- if(!t||t.Status!=='done'||!t.Count)return '请先完成文件扫描'
- if(active.value.id==='images')return t.ByKind['图片']===t.Count?'':'请单独添加 JPG 或 PNG'
- if(active.value.id==='process')return t.ByKind['图片']===t.Count?'':'请单独添加图片（JPG、PNG、BMP、TIFF）'
- if(active.value.id==='ocr'){
-   if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
-   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
- }
- if(active.value.id==='ofd'){
-   if(ofdOpts.value.Mode==='double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
-   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
- }
- if(active.value.id==='office'){
-   if(officeStatus.value&&!officeStatus.value.Ready)return officeStatus.value.Message
-   if(officeOpts.value.Output==='ofd-double'&&ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
-   return t.ByKind.Office===t.Count?'':'请单独添加 Office 文档'
- }
- if(active.value.id==='archive'||active.value.id==='tasks'||active.value.id==='release')return ''
- if(active.value.id==='qc')return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
- if(active.value.id==='table'){
-   if(ocrStatus.value&&!ocrStatus.value.Ready)return ocrStatus.value.Message
-   return (t.ByKind['图片']||0)+(t.ByKind.PDF||0)===t.Count?'':'请添加图片或 PDF'
- }
- if(t.ByKind.PDF!==t.Count)return '请单独添加 PDF'
- return active.value.id==='merge'?(t.Count<2?'请添加至少两个 PDF':''):(t.Count!==1?'请单独添加一个 PDF':'')
-})
-function batchSpec():BatchSpec{
- const id=active.value.id
- return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,
-  ConvertOp:id,Image:{...imageOpts.value},Ocr:{...ocrOpts.value},
-  Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
+const view = ref<View>('convert'), manual = ref<Tool | ''>(''), editor = ref(0)
+const pref = ref<Settings>({Mode:'quick',Dark:false}), ready = ref(false)
+const tasks = ref<Task[]>([]), rows = ref<Row[]>([]), selected = ref(0), offset = ref(0)
+const task = computed(() => tasks.value.find(t => t.ID === selected.value))
+const recommended = computed(() => recommend(pref.value.Mode, task.value))
+const active = computed(() => tools.find(t => t.id === (manual.value || recommended.value)) || tools[0])
+const sourceReady = computed(() => !!task.value && task.value.Status === 'done' && task.value.Count > 0)
+const busy = ref(false), picking = ref(false), ordering = ref(false), blocked = computed(() => busy.value || picking.value || ordering.value)
+const note = ref(''), result = ref(''), resultDir = ref(''), progress = ref('')
+const pageError = ref(false), pageBusy = ref(false)
+const modeDetail = computed(() => modes.find(m => m.id === pref.value.Mode)?.detail)
+const labels = {queued:'等待中',running:'扫描中',paused:'已暂停',done:'已扫描',cancelled:'已取消'}
+const size = (n:number) => n < 1048576 ? Math.ceil(n/1024) + ' KB' : (n/1048576).toFixed(1) + ' MB'
+const ocrOpts = ref<OcrOptions>({DPI:300,Deskew:true})
+const ofdOpts = ref<OfdOptions>({Mode:'double',DPI:300,Deskew:true})
+const officeOpts = ref<OfficeOptions>({Output:'pdf',Deskew:true})
+const qcOpts = ref<QcOptions>({DpiWarn:200,DpiFail:150,BlankPercent:0.1,NearBlankPercent:1,BlurWarn:500,BlurFail:100,MaxPages:100})
+const tableOpts = ref<TableOptions>({Format:'xlsx',Deskew:true})
+const imageOpts = ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
+const ocrStatus = ref<OcrStatus|null>(null), officeStatus = ref<OfficeStatus|null>(null)
+const ocrError = ref(''), officeError = ref(''), ocrChecking = ref(false), officeChecking = ref(false)
+const qcReport = ref<QcReport|null>(null)
+const mainView = ref<HTMLElement>(), filesElement = ref<HTMLOListElement>(), toolOptionsOpen = ref(false)
+
+const needsOffice = computed(() => view.value === 'convert' && active.value.id === 'office')
+const needsOcr = computed(() => view.value === 'convert' && (['ocr','table'].includes(active.value.id) ||
+  (active.value.id === 'ofd' && ofdOpts.value.Mode === 'double') || (needsOffice.value && officeOpts.value.Output === 'ofd-double')))
+async function checkOcr(){
+  if(ocrChecking.value)return
+  ocrChecking.value=true; ocrError.value=''; ocrStatus.value=null
+  try { ocrStatus.value=await api.OcrStatus() } catch { ocrError.value='无法读取 OCR 组件状态。' } finally { ocrChecking.value=false }
 }
-async function convert(){
- if(busy.value||reason.value)return
- if(['pages','raster'].includes(active.value.id)){editor.value=selected.value;return}
- if(active.value.id==='qc'){
-  busy.value=true;progress.value='请选择保存位置';note.value='';result.value='';qcReport.value=null
-  try{
-   const r=await api.RunQc(selected.value,{...qcOpts.value})
-   qcReport.value=r;result.value=r.Message+' · 报告：'+r.Dir
-  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
-  return
- }
- // Batch conversions run as persistent tasks (pause/resume/retry in
- // the task center, survive restarts).
- busy.value=true;progress.value='请选择保存位置';note.value='';result.value='';qcReport.value=null
- try{
-  const task=await api.CreateBatchTask(selected.value,batchSpec())
-  if(!task.ID)return
-  result.value='已创建任务「'+task.Name+'」，可在任务中心暂停、继续、重试失败文件'
-  active.value=tools.find(t=>t.id==='tasks')!
- }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
+async function checkOffice(){
+  if(officeChecking.value)return
+  officeChecking.value=true; officeError.value=''; officeStatus.value=null
+  try { officeStatus.value=await api.OfficeStatus() } catch { officeError.value='无法读取 Office 组件状态。' } finally { officeChecking.value=false }
 }
-async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
-async function move(index:number,delta:number){
- const id=selected.value
- try{await api.Move(id,index,delta);if(id===selected.value)select(id,Math.floor((index+delta)/100)*100)}catch(e){fail(e)}
-}
-let stopStep:()=>void
-const labels={queued:'等待中',running:'扫描中',paused:'已暂停',done:'扫描结束',cancelled:'已取消'}
-const pref=ref<Settings>({Mode:'quick',Dark:false})
-const tasks=ref<Task[]>([]), rows=ref<Row[]>([])
-const selected=ref(0),offset=ref(0),note=ref(''),ready=ref(false)
-const task=computed(()=>tasks.value.find(x=>x.ID===selected.value))
-const size=(bytes:number)=>bytes<1048576?Math.ceil(bytes/1024)+' KB':(bytes/1048576).toFixed(1)+' MB'
-let revision=0, timer:number, stopDrop:()=>void, stopError:()=>void
-let pageKey=''
-function fail(e:unknown){note.value=String(e)}
-async function refresh(){
- const n=++revision
- try{
-  const data=await api.Tasks()
-  if(n!==revision)return
-  tasks.value=data
-  if(!task.value){selected.value=data.at(-1)?.ID||0;offset.value=0}
+watch(needsOcr,on=>{if(on && !ocrStatus.value && !ocrError.value)void checkOcr()},{immediate:true})
+watch(needsOffice,on=>{if(on && !officeStatus.value && !officeError.value)void checkOffice()},{immediate:true})
+const ocrHint = computed(() => ocrError.value || ocrStatus.value?.Message || (ocrChecking.value ? '正在检查 OCR 组件…' : '无法确定 OCR 组件状态。'))
+const officeHint = computed(() => officeError.value || officeStatus.value?.Message || (officeChecking.value ? '正在检查 Office 组件…' : '无法确定 Office 组件状态。'))
+const reason = computed(() => {
   const t=task.value
-  if(!t){rows.value=[];pageKey='';return}
-  const key=[t.ID,offset.value,Math.min(t.Count,offset.value+100)].join('/')
-  if(key===pageKey)return
-  const page=await api.Page(t.ID,offset.value)
-  if(n===revision){rows.value=page;pageKey=key}
- }catch(e){fail(e)}
+  if(!t)return '先选择文件或文件夹。'
+  if(t.Status!=='done')return t.Status==='cancelled'?'本批次扫描已取消，请重新选择文件。':t.Status==='paused'?'继续扫描后即可处理。':'正在准备文件清单…'
+  if(!t.Count)return '本批次没有可处理的文件，请选择其他文件。'
+  if(pageError.value)return '未读取到文件清单，请重试。'
+  if(!rows.value.length)return '正在读取文件清单…'
+  if(!manual.value && !recommended.value)return '此批次不适合直接转换。请按文件类型分批，或选择具体工具。'
+  const k=t.ByKind ?? {}, visual=(k['图片']||0)+(k.PDF||0)===t.Count
+  const id=active.value.id
+  if(id==='images')return k['图片']===t.Count?imageProblem(rows.value):'图片合成 PDF 仅支持 JPG、PNG，请按类型分批。'
+  if(id==='process')return k['图片']===t.Count?'':'图片处理仅接受图片，请按类型分批。'
+  if(id==='office' && k.Office!==t.Count)return 'Office 导出仅接受 Office 文档，请按类型分批。'
+  if(['ocr','ofd','qc','table'].includes(id) && !visual)return '请单独选择图片或 PDF。'
+  if(needsOffice.value && !officeStatus.value?.Ready)return officeHint.value
+  if(needsOcr.value && !ocrStatus.value?.Ready)return ocrHint.value
+  if(['office','ocr','ofd','qc','table'].includes(id))return ''
+  if(k.PDF!==t.Count)return '此工具只接受 PDF，请按类型分批。'
+  return id==='merge' ? (t.Count<2?'合并至少需要两份 PDF。':'') : (t.Count!==1?'此工具每次处理一份 PDF。':'')
+})
+const hasOptions = computed(() => ['process','ocr','ofd','office','qc','table'].includes(active.value.id))
+const hasChoice = computed(() => !!manual.value || !!recommended.value)
+const actionText = computed(() => active.value.id==='office'?'导出 '+(officeOpts.value.Output==='pdf'?'PDF':'OFD'):active.value.action)
+const outputHint = computed(() => active.value.id==='office' ?
+  (officeOpts.value.Output==='pdf'?'输出为 PDF，保留文档原有文字。':officeOpts.value.Output==='ofd-single'?'输出为单层 OFD，不做 OCR。':'输出为双层 OFD，含 OCR 文字层。') :
+  active.value.id==='ofd'?(ofdOpts.value.Mode==='double'?'输出为双层 OFD，含 OCR 文字层。':'输出为单层 OFD，不做 OCR。'):
+  active.value.detail)
+function fail(e:unknown){note.value=String(e)}
+function resetFeedback(){note.value='';result.value='';resultDir.value='';qcReport.value=null}
+async function navigate(to:View, focus=false){
+  if(blocked.value && !focus)return
+  view.value=to
+  if(focus){await nextTick();mainView.value?.focus({preventScroll:true});mainView.value?.scrollIntoView({block:'start'})}
 }
-function select(id:number,start=0){if(!id)return;selected.value=id;offset.value=start;rows.value=[];pageKey='';note.value='';refresh()}
-async function pick(folder:boolean){try{select(await api.Pick(folder))}catch(e){fail(e)}}
-async function control(action:string){
- try{await api.Control(selected.value,action);note.value=''}catch(e){fail(e)}
- await refresh()
-}
-async function clear(){try{await api.ClearCache();note.value='已清空文件信息缓存，原文件和记录保留'}catch(e){fail(e)}}
 let saving=Promise.resolve()
 function update(change:Partial<Settings>){
- const value={...pref.value,...change}
- pref.value=value
- document.documentElement.dataset.theme=value.Dark?'dark':'light'
- if(ready.value)saving=saving.then(()=>api.Save(value)).catch(fail)
+  const value={...pref.value,...change}
+  pref.value=value;document.documentElement.dataset.theme=value.Dark?'dark':'light'
+  if(ready.value)saving=saving.then(()=>api.Save(value)).catch(fail)
 }
+function changeMode(mode:Mode){
+  if(blocked.value)return
+  manual.value='';toolOptionsOpen.value=false;officeOpts.value.Output='pdf';resetFeedback();update({Mode:mode})
+}
+function changeTool(id:Tool|''){
+  if(blocked.value)return
+  manual.value=id;if(!id)officeOpts.value.Output='pdf';toolOptionsOpen.value=false;resetFeedback()
+}
+let revision=0, pageKey='', timer:number
+let stopDrop:(()=>void)|undefined, stopError:(()=>void)|undefined, stopStep:(()=>void)|undefined
+async function refresh(){
+  const n=++revision
+  try {
+    const data=await api.Tasks()
+    if(n!==revision)return
+    tasks.value=data || []
+    if(!task.value){selected.value=tasks.value.at(-1)?.ID||0;offset.value=0;rows.value=[];pageKey=''}
+    const t=task.value
+    if(!t){rows.value=[];pageKey='';pageError.value=false;return}
+    const key=[t.ID,offset.value,Math.min(t.Count,offset.value+100)].join('/')
+    if(key===pageKey)return
+    pageBusy.value=true
+    const page=await api.Page(t.ID,offset.value)
+    if(n===revision){rows.value=page||[];pageKey=key;pageError.value=false}
+  } catch(e){if(n===revision){pageError.value=true;fail(e)}} finally {if(n===revision)pageBusy.value=false}
+}
+function select(id:number,start=0){
+  if(!id)return
+  if(selected.value!==id)resetFeedback()
+  selected.value=id;offset.value=start;rows.value=[];pageKey='';pageError.value=false;void refresh()
+}
+async function pick(folder:boolean){
+  if(blocked.value)return
+  picking.value=true
+  try { const id=await api.Pick(folder); if(id)select(id) } catch(e){fail(e)} finally {picking.value=false}
+}
+function openShortcut(event:KeyboardEvent){
+  if(event.defaultPrevented || event.isComposing || event.keyCode===229 || event.repeat || !event.ctrlKey ||
+     event.altKey || event.metaKey || event.key.toLowerCase()!=='o' || view.value!=='convert' || editor.value)return
+  const target=event.target
+  if(target instanceof Element && target.closest('input:not([type=radio]),textarea,select,[contenteditable=true],dialog'))return
+  event.preventDefault()
+  if(!blocked.value)void pick(event.shiftKey)
+}
+async function move(index:number,delta:number){
+  if(blocked.value)return
+  const id=selected.value, target=index+delta
+  const byKeyboard=document.activeElement instanceof Element && document.activeElement.matches(':focus-visible')
+  ordering.value=true
+  try {
+    await api.Move(id,index,delta)
+    if(id!==selected.value)return
+    offset.value=Math.floor(target/100)*100;pageKey='';await refresh()
+  }catch(e){fail(e);return}finally{ordering.value=false}
+  if(byKeyboard && id===selected.value){
+    await nextTick()
+    const row=filesElement.value?.querySelector('[data-file-index="'+target+'"]')
+    const button=row?.querySelector<HTMLButtonElement>('button[data-shift="'+delta+'"]:enabled') || row?.querySelector<HTMLButtonElement>('button:enabled')
+    button?.focus()
+  }
+}
+async function control(action:string){
+  if(blocked.value)return
+  ordering.value=true
+  try {await api.Control(selected.value,action);resetFeedback();await refresh()}catch(e){fail(e)}finally{ordering.value=false}
+}
+async function clear(){try{await api.ClearCache();note.value='文件信息缓存已清理，原文件和记录保留。'}catch(e){fail(e)}}
+function batchSpec():BatchSpec{
+  const id=active.value.id
+  return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,ConvertOp:id,
+    Image:{...imageOpts.value},Ocr:{...ocrOpts.value},Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
+}
+async function convert(){
+  if(blocked.value || reason.value || view.value!=='convert' || !task.value)return
+  const id=selected.value, op=active.value.id, count=task.value.Count, spec=batchSpec()
+  if(op==='pages'||op==='raster'){editor.value=id;return}
+  busy.value=true;resetFeedback();progress.value='请选择保存位置…'
+  try {
+    if(op==='images'){
+      progress.value='正在核对图片格式…'
+      const problem=await checkImageBatch(count, start=>start===offset.value?Promise.resolve(rows.value):api.Page(id,start), ()=>selected.value===id && task.value?.Count===count)
+      if(problem){note.value=problem;return}
+      progress.value='请选择保存位置…'
+    }
+    if(op==='qc'){
+      const r=await api.RunQc(id,{...qcOpts.value})
+      if(!r?.Dir)return
+      qcReport.value=r;result.value=r.Message || '已生成质检报告。';resultDir.value=r.Dir
+    }else{
+      const receipt=await api.CreateBatchTask(id,spec)
+      if(!receipt?.ID)return
+      result.value='已创建任务「'+receipt.Name+'」。请在任务中心查看实际处理结果。'
+      resultDir.value=receipt.OutputDir
+      await navigate('tasks',true)
+    }
+  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
+}
+async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
 onMounted(async()=>{
- const rt=window.runtime
- if(rt){
-   stopStep=rt.EventsOn('pdf-step',s=>progress.value=s)
-   stopDrop=rt.EventsOn('scan-added',id=>select(id))
-   stopError=rt.EventsOn('scan-error',fail)
-   rt.OnFileDrop(()=>{},false)
- }
- timer=window.setInterval(()=>{if(tasks.value.some(t=>['running','queued'].includes(t.Status)))refresh()},500)
- try{update(await api.Settings());ready.value=true}catch(e){fail(e)}
- try{ocrStatus.value=await api.OcrStatus()}catch(e){fail(e)}
- try{officeStatus.value=await api.OfficeStatus()}catch(e){fail(e)}
- await refresh()
+  document.addEventListener('keydown',openShortcut)
+  const rt=window.runtime
+  if(rt){
+    stopStep=rt.EventsOn('pdf-step',s=>{if(busy.value)progress.value=s})
+    stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !editor.value)select(id);else void refresh()})
+    stopError=rt.EventsOn('scan-error',fail);rt.OnFileDrop(()=>{},false)
+  }
+  timer=window.setInterval(()=>{if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()},600)
+  void refresh()
+  try{update(await api.Settings())}catch(e){fail(e)}finally{ready.value=true}
 })
-onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
+onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision;clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
 </script>
 <template>
-<header><strong><i><ArrowRightLeft/></i>档通 <small>DocTrans</small></strong>
-<button @click="clear">清理缓存</button>
-<button class="icon" aria-label="切换主题" @click="update({Dark:!pref.Dark})"><Sun v-if="pref.Dark"/><Moon v-else/></button>
+<header class="appbar">
+  <div class="brand"><i aria-hidden="true"><ArrowRightLeft :size="20"/></i><b>档通</b><span>DocTrans</span></div>
+  <nav class="workspace-nav" aria-label="工作区">
+    <button v-for="item in views" :key="item.id" :aria-current="view===item.id?'page':undefined" :disabled="blocked" @click="navigate(item.id)">{{item.title}}</button>
+  </nav>
+  <button class="theme" :disabled="!ready" :aria-label="pref.Dark?'使用浅色主题':'使用深色主题'" :title="pref.Dark?'浅色主题':'深色主题'" @click="update({Dark:!pref.Dark})"><Sun v-if="pref.Dark"/><Moon v-else/></button>
 </header>
-<main class="native"><section>
-<div class="tab">PDF 工具</div>
-<div class="paper">
-<div class="covers" :class="{compact:task}">
-<button v-for="m in tools" :disabled="busy" :key="m.title" @click="active=m" :aria-pressed="active.id===m.id">
-<Check v-if="active.id===m.id" class="check" :size="16"/>
-<component :is="m.icon" class="art" :size="task?22:36"/><b>{{m.title}}</b><span v-if="!task">{{m.desc}}</span>
-</button>
-</div>
-<div class="actions">
-<button class="primary" @click="pick(false)"><Plus/>选择文件</button>
-<button @click="pick(true)"><FolderOpen/>选择文件夹</button>
-</div>
-<p class="hint">可拖入文件或文件夹 · 每批单独处理，原文件不变</p>
-<p role="status" class="path">{{busy?progress:note}}</p>
-<p v-if="result" class="path result">{{result}}</p>
+<main ref="mainView" class="desk" tabindex="-1" :aria-label="views.find(v=>v.id===view)?.title">
+  <div v-if="view==='convert'" class="mode-line">
+    <fieldset :disabled="blocked || !ready"><legend>转换模式</legend>
+      <label v-for="m in modes" :key="m.id" class="mode" :class="{chosen:pref.Mode===m.id}">
+        <input type="radio" name="conversion-mode" :value="m.id" :checked="pref.Mode===m.id" @change="changeMode(m.id)">{{m.title}}
+      </label>
+    </fieldset><p>{{modeDetail}}</p>
+  </div>
+  <div v-if="view!=='release'" class="sheet" :class="{quiet:view!=='convert'}">
+    <div class="source-head">
+      <div class="source-caption"><h1>{{view==='tasks'?'当前索引来源':'源文件'}}</h1>
+        <p>{{task ? labels[task.Status]+' · '+task.Count+' 个文件 · '+size(task.Bytes) : '选择或拖入文件、文件夹。每次选择新建一批，不改变原件。'}}</p>
+      </div>
+      <div class="button-row"><button class="pick" title="选择文件 (Ctrl+O)" aria-keyshortcuts="Control+O" :class="{prominent:!task}" :disabled="blocked" @click="pick(false)"><Plus/>选择文件</button>
+        <button title="选择文件夹 (Ctrl+Shift+O)" aria-keyshortcuts="Control+Shift+O" :disabled="blocked" @click="pick(true)"><FolderOpen/>选择文件夹</button></div>
+    </div>
+    <div v-if="tasks.length" class="batch-bar">
+      <label v-if="tasks.length>1">批次 <select aria-label="当前批次" :value="selected" :disabled="blocked" @change="select(Number(($event.target as HTMLSelectElement).value))">
+        <option v-for="t in tasks" :key="t.ID" :value="t.ID">{{t.ID}} · {{t.Name}} · {{labels[t.Status]}}</option></select></label>
+      <span v-else-if="task" class="batch-name" :title="task.Name">{{task.Name}}</span>
+      <span v-if="task && (task.Errors || task.Skipped)">跳过 {{task.Skipped}} · 异常 {{task.Errors}}</span>
+      <button v-if="task?.Status==='running'" :disabled="blocked" @click="control('pause')">暂停扫描</button>
+      <button v-if="task?.Status==='paused'" :disabled="blocked" @click="control('resume')">继续扫描</button>
+      <button v-if="task && ['running','paused','queued'].includes(task.Status)" :disabled="blocked" @click="control('cancel')">取消扫描</button>
+      <button v-else-if="task" class="quiet-button" :disabled="blocked" @click="control('remove')" title="从扫描清单移除，不删除原文件">移除批次</button>
+    </div>
+    <p v-if="task?.Errors" class="notice">最近无法读取：{{task.LastError}}</p>
+    <div v-if="view==='convert'" class="output-block">
+      <label class="output-picker">处理方式
+        <select :value="manual" :disabled="blocked" @change="changeTool(($event.target as HTMLSelectElement).value as Tool|'')">
+          <option value="">{{recommended?'按模式推荐：'+tools.find(t=>t.id===recommended)?.title:'按模式推荐'}}</option>
+          <optgroup v-for="group in toolGroups" :key="group" :label="group">
+            <option v-for="tool in tools.filter(t=>t.group===group)" :key="tool.id" :value="tool.id">{{tool.title}}</option>
+          </optgroup>
+        </select>
+      </label>
+      <p v-if="hasChoice" class="action-detail">{{outputHint}}</p>
+      <details v-if="hasChoice && hasOptions" class="options" :open="toolOptionsOpen" @toggle="toolOptionsOpen=($event.target as HTMLDetailsElement).open">
+        <summary>调整参数</summary>
 <div v-if="active.id==='process'" class="image-opts">
 <label>输出格式
 <select v-model="imageOpts.Format" :disabled="busy">
@@ -196,7 +279,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <option :value="300">300</option><option :value="600">600</option>
 </select></label>
 <label class="check"><input type="checkbox" v-model="ocrOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
-<span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
+<span class="hint">{{ocrHint}}</span>
 </div>
 <div v-if="active.id==='ofd'" class="image-opts">
 <label>OFD 类型
@@ -209,7 +292,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <option :value="300">300</option><option :value="600">600</option>
 </select></label>
 <label class="check"><input type="checkbox" v-model="ofdOpts.Deskew" :disabled="busy||ofdOpts.Mode==='single'">自动纠偏（倾斜明显时）</label>
-<span class="hint">{{ofdOpts.Mode==='double'?(ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'):'单层不跑 OCR'}}</span>
+<span class="hint">{{ofdOpts.Mode==='double'?(ocrHint):'单层不跑 OCR'}}</span>
 </div>
 <div v-if="active.id==='office'" class="image-opts">
 <label>输出
@@ -217,7 +300,7 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <option value="pdf">PDF（保留文字层）</option><option value="ofd-single">单层 OFD</option><option value="ofd-double">双层 OFD（OCR 文字层）</option>
 </select></label>
 <label class="check"><input type="checkbox" v-model="officeOpts.Deskew" :disabled="busy||officeOpts.Output!=='ofd-double'">自动纠偏</label>
-<span class="hint">{{officeStatus?officeStatus.Message:'正在检查 LibreOffice…'}}</span>
+<span class="hint">{{officeHint}}</span>
 </div>
 <div v-if="active.id==='qc'" class="image-opts">
 <label>DPI 警告线<input type="number" min="1" v-model.number="qcOpts.DpiWarn" :disabled="busy"></label>
@@ -232,84 +315,85 @@ onUnmounted(()=>{clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();wi
 <label>导出格式<select v-model="tableOpts.Format" :disabled="busy">
 <option value="xlsx">Excel（每页一个工作表）</option><option value="csv">CSV</option></select></label>
 <label class="check"><input type="checkbox" v-model="tableOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
-<span class="hint">{{ocrStatus?ocrStatus.Message:'正在检查 OCR 组件…'}}</span>
+<span class="hint">{{ocrHint}}</span>
 </div>
-<ArchivePanel v-if="active.id==='archive'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0" :busy="busy" @busy="busy=$event"/>
-<TaskPanel v-if="active.id==='tasks'" :task-id="selected" :task-ready="!!task&&task.Status==='done'&&task.Count>0"/>
-<ReleasePanel v-if="active.id==='release'"/>
-<div v-if="qcReport" class="report">
-<template v-for="f in qcReport.Files" :key="f.Path">
-<div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
-<span v-for="c in f.Checks.filter(c=>c.Status!=='PASS')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
-</template>
-<div v-if="qcReport.Pass===qcReport.Total">全部通过</div>
-</div>
-<template v-if="task">
-<nav><button v-for="t in tasks" :key="t.ID" :aria-pressed="t.ID===selected" @click="select(t.ID)" :title="t.Name">{{t.ID}} · {{labels[t.Status]}} · {{t.Name}}</button></nav>
-<div class="summary">
-<b>{{task.Count}} 个文件 · {{size(task.Bytes)}}</b>
-<span v-for="(count,kind) in task.ByKind" :key="kind">{{kind}} {{count}}</span>
-<span>跳过 {{task.Skipped}} · 异常 {{task.Errors}} · 缓存命中 {{task.Hits}}</span>
-</div>
-<p v-if="task.Errors" class="path">最近无法读取 {{task.LastError}}</p>
-<div class="list">
-<div v-for="(row,i) in rows" :key="row.Path"><template v-if="task.Status==='done' && task.Count>1 && ['images','merge'].includes(active.id)">
-<button class="shift" aria-label="上移" :disabled="busy||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
-<button class="shift" aria-label="下移" :disabled="busy||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
-</template><small>{{offset+i+1}} · {{row.Kind}}</small><span :title="row.Path">{{row.Path}}</span>{{row.Detail}} · {{size(row.Size)}}</div>
-</div>
-<div class="actions">
-<button v-if="offset" @click="select(selected,offset-100)">上一页</button>
-<span v-if="task.Count>100">{{offset/100+1}} / {{Math.ceil(task.Count/100)}}</span>
-<button v-if="offset+100<task.Count" @click="select(selected,offset+100)">下一页</button>
-<button v-if="task.Status==='running'" @click="control('pause')">暂停</button>
-<button v-if="task.Status==='paused'" @click="control('resume')">继续</button>
-<button v-if="['running','paused','queued'].includes(task.Status)" @click="control('cancel')">取消任务</button>
-<button v-else :disabled="busy" @click="control('remove')">移除记录</button>
-<template v-if="task.Status==='done'">
-<span v-if="active.id==='archive'" class="hint">在上方档案著录面板操作</span>
-<span v-else-if="active.id==='tasks'" class="hint">在上方任务中心面板操作</span>
-<span v-else-if="active.id==='release'" class="hint">在上方授权与更新面板操作</span>
-<span v-else-if="reason" class="hint">{{reason}}</span>
-<button v-else class="primary" :disabled="busy" @click="convert">{{busy?'处理中…':active.id==='pages'?'管理页面':active.id==='raster'?'选择导出页面':'开始'+active.title}}</button>
-<button v-if="busy&&active.id==='qc'" @click="cancelProcess">取消处理</button>
-</template>
-</div>
-</template>
-</div>
-</section></main>
+</details>
+      <div class="submit-line">
+        <button class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
+        <p id="process-hint">{{reason || (['pages','raster'].includes(active.id)?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
+        <button v-if="needsOcr && !ocrChecking && !ocrStatus?.Ready" :disabled="blocked" @click="checkOcr">重新检查 OCR</button>
+        <button v-if="needsOffice && !officeChecking && !officeStatus?.Ready" :disabled="blocked" @click="checkOffice">重新检查 Office</button>
+        <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
+        <button v-if="busy && active.id==='qc'" @click="cancelProcess">取消质检</button>
+      </div>
+    </div>
+  </div>
+  <p v-if="(busy && progress) || note" role="status" class="notice">{{(busy && progress)||note}}</p>
+  <div v-if="result" role="status" class="receipt">{{result}}<br v-if="resultDir"><span v-if="resultDir">保存位置：{{resultDir}}</span></div>
+  <div v-if="qcReport && view==='convert'" class="sheet report">
+    <template v-for="f in qcReport.Files" :key="f.Path">
+      <div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
+      <span v-for="c in f.Checks.filter(c=>c.Status!=='PASS')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
+    </template>
+    <div v-if="qcReport.Total>0 && qcReport.Pass===qcReport.Total">全部通过</div>
+  </div>
+  <div v-if="view==='archive'" class="sheet panel"><ArchivePanel :task-id="selected" :task-ready="sourceReady" :busy="busy" @busy="busy=$event"/></div>
+  <div v-if="view==='tasks'" class="sheet panel"><TaskPanel :task-id="selected" :task-ready="sourceReady"/></div>
+  <div v-if="view==='release'" class="sheet panel"><ReleasePanel/><div class="maintenance">
+    <span>文件信息缓存</span><button @click="clear">清理缓存</button>
+  </div></div>
+  <details v-if="view==='convert' && task && task.Count" :key="task.ID" class="sheet files" :open="task.Count<=6">
+    <summary>文件清单 <small>{{task.Count}} 个文件</small></summary>
+    <ol ref="filesElement" :start="offset+1">
+      <li v-for="(row,i) in rows" :key="row.Path" :data-file-index="offset+i">
+        <span class="index">{{offset+i+1}}</span>
+        <details class="file-path"><summary :title="row.Path">{{leaf(row.Path)}}</summary><p>{{row.Path}}</p></details>
+        <small class="file-meta">{{row.Kind}} · {{row.Detail}} · {{size(row.Size)}}</small>
+        <div v-if="sourceReady && task.Count>1 && ['images','merge'].includes(active.id)" class="shifts">
+          <button data-shift="-1" :aria-label="'上移 '+leaf(row.Path)" :disabled="blocked||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
+          <button data-shift="1" :aria-label="'下移 '+leaf(row.Path)" :disabled="blocked||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
+        </div>
+      </li>
+    </ol>
+    <div v-if="task.Count>100" class="pages"><button :disabled="blocked||offset===0" @click="select(selected,offset-100)">上一页</button>
+      <span>{{offset/100+1}} / {{Math.ceil(task.Count/100)}}</span>
+      <button :disabled="blocked||offset+100>=task.Count" @click="select(selected,offset+100)">下一页</button></div>
+  </details>
+</main>
 <PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="editor=0"/>
-<footer>档通 DocTrans · 本地处理 · 输出至新文件夹</footer>
 </template>
 <style scoped>
-.native{grid-template-columns:minmax(0,1fr)}
-section{width:min(100%,1040px);padding:4px 0 0;border-radius:0 16px 16px}
-.paper{border-radius:0 16px 16px;padding:28px}
-.covers{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr))}
-.covers button{align-items:center;border-radius:14px;padding:24px 6px;font-size:13px}
-.art{color:var(--red)}
-.covers.compact{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.compact button{flex-direction:row;padding:8px}
-.compact .art{margin:0}
-.compact .check{display:none}
-.shift{min-height:28px;padding:0 4px}
-button:disabled{opacity:.45;cursor:default}
-.image-opts{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:16px;font-size:13px}
-.image-opts label{display:flex;flex-direction:column;gap:4px;color:var(--muted)}
-.image-opts label.check{flex-direction:row;align-items:center;color:var(--ink);padding-bottom:8px}
-.image-opts input[type=number],.image-opts select{min-height:36px;padding:0 8px;border:1px solid var(--border,#ccc);border-radius:8px;background:transparent;color:var(--ink);width:96px}
-.report{margin-top:14px;font-size:13px;max-height:34vh;overflow:auto;text-align:left}
-.preview{border-collapse:collapse;margin:6px 0 12px}
-.preview td{border:1px solid var(--border,#ccc);padding:3px 8px;white-space:nowrap}
-.result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}
-@media(max-width:1040px){.covers{gap:9px}.covers b{font-size:16px}.covers span{display:none}.compact .art{display:none}.covers .check{right:4px;top:4px}}
-.compact b{font-size:14px;white-space:nowrap}
-nav,.summary{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:13px}
-nav{overflow:auto;padding-bottom:6px}
-nav button{display:block;flex:none;max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:36px}
-nav button[aria-pressed=true]{color:var(--red);background:var(--tint)}
-.summary{flex-wrap:wrap}
-.summary span:last-child{margin-left:auto;color:var(--muted)}
-.list{font-size:13px;max-height:30vh;margin:12px 0}
-.list span,.path{overflow-wrap:anywhere}
-.list small{color:var(--red);font-size:12px}
+.appbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:10px clamp(14px,3vw,38px);background:var(--paper);border-bottom:1px solid var(--edge)}
+.brand,.workspace-nav,.button-row,.source-head,.batch-bar,.submit-line,.shifts,.pages,.maintenance{display:flex;align-items:center;gap:8px}
+.brand{white-space:nowrap}.brand i{width:30px;height:30px;border-radius:8px}.brand b{font-size:17px}.brand span{font-size:12px;color:var(--muted)}
+.workspace-nav{flex:1;flex-wrap:wrap}.workspace-nav button,.theme,.button-row button,.submit-line button,.batch-bar button,.pages button,.maintenance button{min-height:36px;padding:5px 12px;border-radius:8px;font-size:14px}
+.workspace-nav button{border-color:transparent;background:transparent}.workspace-nav button[aria-current=page]{background:var(--tint);color:var(--red);font-weight:650}
+.theme{padding:5px 8px;margin-left:auto}
+.desk{display:flex;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-start;place-items:stretch;width:min(100%,1080px);min-width:0;margin:0 auto;padding:clamp(12px,2.2vw,26px) clamp(12px,2vw,24px);gap:14px;outline:none}
+.mode-line{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.mode-line fieldset{display:flex;gap:2px;min-width:0;margin:0;padding:3px;border:1px solid var(--edge);border-radius:10px;background:var(--paper)}
+.mode-line legend{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.mode{position:relative;border-radius:7px;padding:7px 12px;font-size:14px;cursor:pointer}
+.mode.chosen{background:var(--tint);color:var(--red);font-weight:650}.mode input{position:absolute;inline-size:1px;block-size:1px;opacity:0}.mode:has(:focus-visible){outline:2px solid var(--red);outline-offset:1px}
+.mode-line p,.source-caption p,.action-detail,.submit-line p,.file-meta,.pages,.batch-bar,.files small{font-size:13px;color:var(--muted);line-height:1.55}
+.sheet{min-width:0;border:1px solid var(--edge);border-radius:12px;background:var(--paper);padding:clamp(14px,2vw,22px);box-shadow:0 2px 8px #42253106;text-align:left}
+.source-head{justify-content:space-between;flex-wrap:wrap;gap:12px 16px}.source-caption{flex:1 1 200px;min-width:0}.source-caption h1{font-size:16px;margin:0 0 3px}.button-row,.submit-line,.batch-bar,.pages,.maintenance{flex-wrap:wrap}
+.prominent{border-color:var(--red);color:var(--red);background:var(--tint);font-weight:650}
+.batch-bar:not(:empty){margin-top:8px;min-width:0}.batch-name{max-width:100%;overflow-wrap:anywhere}.batch-bar label{min-width:0;max-width:100%}.batch-bar select{max-width:min(100%,340px)}
+.batch-bar button{min-height:30px;font-size:12px}.quiet-button{margin-left:auto;border-color:transparent;color:var(--muted)}
+.output-block{border-top:1px solid var(--edge);margin-top:16px;padding-top:12px}
+.output-picker{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:650}
+.output-picker select,.batch-bar select,.image-opts select,.image-opts input[type=number]{border:1px solid var(--edge);border-radius:7px;min-height:34px;padding:4px 8px;color:var(--ink);background:var(--paper);max-width:100%;font:inherit}
+.output-picker select{min-width:min(190px,100%)}.action-detail{margin-top:5px}.submit-line{margin-top:12px}.submit-line p{flex:1 1 190px;overflow-wrap:anywhere}.submit-line .primary{min-width:108px}
+.options{margin-top:8px;font-size:13px}.options>summary,.file-path>summary,.files>summary{cursor:pointer}.options>summary{padding:3px 0;width:fit-content;color:var(--muted)}
+.image-opts{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding:10px 0}.image-opts label{display:flex;flex-direction:column;gap:3px;color:var(--muted);max-width:100%}
+.image-opts input[type=number]{width:100px}.desk :deep(label.check){position:static}.image-opts label.check{flex-direction:row;align-items:center;gap:6px;min-height:34px;color:var(--ink)}.image-opts .hint{margin:0;align-self:center}
+button:disabled{opacity:.52;cursor:default}button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.notice,.receipt,.report{font-size:13px;line-height:1.5;overflow-wrap:anywhere;user-select:text}.desk [role=status]{margin:0}.receipt{border:1px solid var(--edge);background:var(--tint);border-radius:8px;padding:10px 12px}.receipt span{color:var(--muted)}.report>div+div{margin-top:6px}
+.files{padding-block:12px}.files>summary{font-size:14px;font-weight:650}.files small{font-weight:400}.files ol{margin:8px 0 0;padding:0;list-style:none}.files li{display:grid;grid-template-columns:2.3em minmax(0,1fr) auto auto;align-items:start;gap:5px 9px;border-top:1px solid var(--edge);padding:7px 0;font-size:13px;line-height:1.6}.file-path{min-width:0}.file-path summary,.file-path p{overflow-wrap:anywhere}.file-path p{color:var(--muted);user-select:text;padding:4px 0}
+.index{color:var(--muted);font-variant-numeric:tabular-nums}.shifts{gap:4px}.shifts button{min-height:27px;min-width:28px;padding:0 2px;border-radius:5px}.shifts button svg{width:16px}.pages{justify-content:flex-end;margin:8px 0 0}
+.maintenance{justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--edge);font-size:13px}.panel{overflow-wrap:anywhere}.desk .quiet .source-caption h1{font-size:14px}
+@media(max-width:680px){.appbar{gap:7px 12px}.workspace-nav{order:3;flex-basis:100%;gap:4px}.workspace-nav button{padding:4px 9px}.brand span{display:inline}.mode-line{gap:6px}.mode-line p{flex-basis:100%}.files li{grid-template-columns:2em minmax(0,1fr) auto}.files .file-meta{grid-column:2;grid-row:2}.files .shifts{grid-column:3;grid-row:1 / span 2}.button-row{flex-wrap:wrap}.desk{gap:10px}}
+@media(max-width:390px){.mode{padding-inline:8px}.submit-line p{flex-basis:100%}}
+@media(forced-colors:active){.mode.chosen,.workspace-nav button[aria-current=page]{outline:2px solid Highlight}}
 </style>

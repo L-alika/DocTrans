@@ -25,31 +25,31 @@ import (
 // only after its size+mtime stayed identical for StableScans scans
 // spanning at least (StableScans-1) intervals, so half-copied scans
 // are not converted. Deduplication is by fingerprint: path+size+mtime,
-// with a SHA-256 check when size/mtime changed so a merely touched
-// file is not reprocessed while a replaced file is. Failures retry a
+// plus a SHA-256 check so an identical-size, identical-mtime replacement
+// is not mistaken for the earlier revision. Failures retry a
 // bounded number of times with backoff, then stop as failed-final
 // until a human retries them. Disposition after success is keep, or
-// move the source to a processed folder (only if it is still the exact
-// file that was converted). The old DELETE disposition is not offered.
+// archive a verified copy while keeping the original in the source folder.
 
 type WatchRule struct {
-	ID              string
-	Name            string
-	SourceDir       string
-	OutputDir       string
-	Spec            BatchSpec
-	Extensions      []string // e.g. [".jpg", ".pdf"]; empty = default for the op
-	IncludeSubdirs  bool
-	Enabled         bool
-	ScanIntervalSec int
-	StableScans     int
-	MaxAttempts     int    // total tries per file version, default 3
-	Disposition     string // keep | move
-	ProcessedDir    string
-	CreatedAt       string
-	UpdatedAt       string
-	LastScanAt      string
-	LastError       string
+	ID                string
+	Name              string
+	SourceDir         string
+	OutputDir         string
+	Spec              BatchSpec
+	Extensions        []string // e.g. [".jpg", ".pdf"]; empty = default for the op
+	IncludeSubdirs    bool
+	Enabled           bool
+	ScanIntervalSec   int
+	StableScans       int
+	MaxAttempts       int    // total tries per file version, default 3
+	DispositionNotice string `json:",omitempty"`
+	Disposition       string // keep | archive-copy (legacy move is normalized)
+	ProcessedDir      string
+	CreatedAt         string
+	UpdatedAt         string
+	LastScanAt        string
+	LastError         string
 }
 
 func (r *WatchRule) withDefaults() {
@@ -62,6 +62,10 @@ func (r *WatchRule) withDefaults() {
 	if r.MaxAttempts == 0 {
 		r.MaxAttempts = 3
 	}
+	if r.Disposition == "move" {
+		r.Disposition = "archive-copy"
+		r.DispositionNotice = "旧规则「转换后移动」已调整为另存归档副本，原件不会移动或删除；请复核归档目录。"
+	} // legacy rule: never remove an original
 	if r.Disposition == "" {
 		r.Disposition = "keep"
 	}
@@ -129,12 +133,12 @@ func (r *WatchRule) valid() error {
 	if dirWithin(r.OutputDir, r.SourceDir) || dirWithin(r.SourceDir, r.OutputDir) {
 		return errors.New("输出目录不能与监控目录相同或互相嵌套，否则会重复处理产物")
 	}
-	if r.Disposition != "keep" && r.Disposition != "move" {
-		return errors.New("处理后处置需为保留或移到已处理目录")
+	if r.Disposition != "keep" && r.Disposition != "archive-copy" {
+		return errors.New("处理后请选择保留原件或另存归档副本")
 	}
-	if r.Disposition == "move" {
+	if r.Disposition == "archive-copy" {
 		if r.ProcessedDir == "" {
-			return errors.New("选择移到已处理目录时请指定该目录")
+			return errors.New("选择归档副本时请指定归档目录")
 		}
 		if dirWithin(r.ProcessedDir, r.SourceDir) || dirWithin(r.ProcessedDir, r.OutputDir) {
 			return errors.New("已处理目录不能位于监控目录或输出目录内")
@@ -154,18 +158,21 @@ func (r *WatchRule) valid() error {
 
 // WatchEntry is the deduplication/retry record for one source file.
 type WatchEntry struct {
-	RuleID      string
-	Path        string
-	Size        int64
-	ModUnixNano int64
-	Hash        string
-	Status      string // submitted | done | failed | failed-final
-	Attempts    int
-	TaskID      string
-	OutputPath  string
-	Error       string
-	NextRetryAt int64 // unix seconds
-	UpdatedAt   string
+	SourceID      string
+	OutputSHA256  string
+	ArchiveStatus string `json:",omitempty"` // archived | needs-review
+	RuleID        string
+	Path          string
+	Size          int64
+	ModUnixNano   int64
+	Hash          string
+	Status        string // submitted | done | failed | failed-final
+	Attempts      int
+	TaskID        string
+	OutputPath    string
+	Error         string
+	NextRetryAt   int64 // unix seconds
+	UpdatedAt     string
 }
 
 type WatchHistory struct {
@@ -178,10 +185,11 @@ type WatchHistory struct {
 }
 
 type WatchRuleView struct {
-	Rule      WatchRule
-	Submitted int
-	Done      int
-	Failed    int
+	Rule          WatchRule
+	Submitted     int
+	ArchiveIssues int
+	Done          int
+	Failed        int
 }
 
 type watchStore struct {
@@ -199,6 +207,7 @@ type watchCandidate struct {
 }
 
 type WatchService struct {
+	scanMu sync.Mutex
 	dir    string
 	center *TaskCenter
 
@@ -234,6 +243,11 @@ func NewWatchService(dir string, center *TaskCenter) (*WatchService, error) {
 		return nil, fmt.Errorf("watch.json 无法读取，请备份后检查：%w", err)
 	}
 	w.rules = store.Rules
+	for _, r := range w.rules {
+		if r != nil {
+			r.withDefaults()
+		}
+	}
 	w.history = store.History
 	for _, e := range store.Entries {
 		if e != nil {
@@ -368,6 +382,9 @@ func (w *WatchService) Rules() []WatchRuleView {
 			if e.RuleID != r.ID {
 				continue
 			}
+			if e.ArchiveStatus == "needs-review" {
+				view.ArchiveIssues++
+			}
 			switch e.Status {
 			case "submitted":
 				view.Submitted++
@@ -391,7 +408,7 @@ func (w *WatchService) SaveRule(in WatchRule) (WatchRule, error) {
 	if err := os.MkdirAll(in.OutputDir, 0700); err != nil {
 		return WatchRule{}, err
 	}
-	if in.Disposition == "move" {
+	if in.Disposition == "archive-copy" {
 		if err := os.MkdirAll(in.ProcessedDir, 0700); err != nil {
 			return WatchRule{}, err
 		}
@@ -529,6 +546,8 @@ func (w *WatchService) History(ruleID string, limit int) []WatchHistory {
 // the source directory once and submits newly stable files as one
 // batch task. It returns how many files were submitted.
 func (w *WatchService) ScanNow(id string) (int, error) {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
 	w.mu.Lock()
 	var rule *WatchRule
 	for _, r := range w.rules {
@@ -579,6 +598,7 @@ func (w *WatchService) ScanNow(id string) (int, error) {
 	now := w.now()
 	var submit []File
 	var submitKeys []string
+	var stamps []int64
 	w.mu.Lock()
 	// Update the stored rule's scan bookkeeping.
 	for _, r := range w.rules {
@@ -599,6 +619,18 @@ func (w *WatchService) ScanNow(id string) (int, error) {
 		if entry != nil {
 			sameVersion := entry.Size == f.info.Size() &&
 				entry.ModUnixNano == f.info.ModTime().UnixNano()
+			if sameVersion && entry.Status != "submitted" && entry.Hash != "" {
+				digest, e := hashFile(f.path)
+				if e != nil {
+					continue
+				}
+				sameVersion = digest == entry.Hash
+			}
+			if !sameVersion && (entry.Status == "failed-final" || entry.Status == "failed") {
+				entry.Status = "failed"
+				entry.Attempts = 0
+				entry.NextRetryAt = 0
+			}
 			switch {
 			case entry.Status == "submitted":
 				continue // in flight, whatever changed on disk
@@ -650,6 +682,7 @@ func (w *WatchService) ScanNow(id string) (int, error) {
 			Size: f.info.Size(),
 		})
 		submitKeys = append(submitKeys, key)
+		stamps = append(stamps, f.info.ModTime().UnixNano())
 	}
 	// Forget candidates for vanished files.
 	for key := range w.candidates {
@@ -663,27 +696,48 @@ func (w *WatchService) ScanNow(id string) (int, error) {
 	if len(submit) == 0 {
 		return 0, nil
 	}
+	var filesReady []File
+	var keysReady, hashes, ids []string
+	var times []int64
+	for i, file := range submit {
+		p, h, sourceID, e := watchSnapshot(w.center.dir, file, stamps[i])
+		if e != nil {
+			w.mu.Lock()
+			w.addHistoryLocked(rule, file.Path, "deferred", e.Error())
+			_ = w.persistLocked()
+			w.mu.Unlock()
+			continue
+		}
+		file.snapshotPath = p
+		filesReady = append(filesReady, file)
+		keysReady = append(keysReady, submitKeys[i])
+		hashes = append(hashes, h)
+		ids = append(ids, sourceID)
+		times = append(times, stamps[i])
+	}
+	if len(filesReady) == 0 {
+		return 0, nil
+	}
+	submit, submitKeys = filesReady, keysReady
 	task, err := w.center.Create(
 		"监控："+rule.Name, rule.Spec, submit, rule.OutputDir, true, "watch:"+id)
 	if err != nil {
+		for _, f := range submit {
+			releaseWatchSnapshot(w.center.dir, f.snapshotPath)
+		}
 		return 0, err
 	}
 	w.mu.Lock()
 	for i, key := range submitKeys {
 		f := submit[i]
-		info, _ := os.Stat(f.Path)
-		var mod int64
-		if info != nil {
-			mod = info.ModTime().UnixNano()
-		}
-		hash, _ := hashFile(f.Path)
+		mod, hash := times[i], hashes[i]
 		attempts := 1
 		if old := w.entries[key]; old != nil && old.Status == "failed" {
 			attempts = old.Attempts + 1
 		}
 		w.entries[key] = &WatchEntry{
 			RuleID: id, Path: f.Path, Size: f.Size, ModUnixNano: mod,
-			Hash: hash, Status: "submitted", Attempts: attempts,
+			Hash: hash, SourceID: ids[i], Status: "submitted", Attempts: attempts,
 			TaskID: task.ID, UpdatedAt: w.stamp(),
 		}
 		delete(w.candidates, key)
@@ -761,15 +815,19 @@ func (w *WatchService) reconcile(rule *WatchRule) {
 		case item.Status == "done":
 			live.Status = "done"
 			live.OutputPath = item.OutputPath
+			live.OutputSHA256 = item.OutputSHA256
 			live.Error = ""
 			live.NextRetryAt = 0
-			w.addHistoryLocked(rule, live.Path, "done", "已转换："+item.OutputPath)
+			w.addHistoryLocked(rule, live.Path, "done", "已转换："+item.OutputPath+"；源文件保留原处")
 			changed = true
-			if rule.Disposition == "move" {
-				if err := w.moveProcessedLocked(rule, live); err != nil {
-					w.addHistoryLocked(rule, live.Path, "disposition-failed", err.Error())
+			if rule.Disposition == "archive-copy" {
+				if err := w.archiveProcessedLocked(rule, live); err != nil {
+					live.Error = err.Error()
+					live.ArchiveStatus = "needs-review"
+					w.addHistoryLocked(rule, live.Path, "disposition-failed", "副本未完成，请复核；"+err.Error())
 				}
 			}
+			releaseWatchSnapshot(w.center.dir, item.WatchSnapshot)
 		case item.Status == "failed":
 			live.Error = item.Error
 			if live.Attempts >= rule.MaxAttempts {
@@ -809,51 +867,14 @@ func (w *WatchService) reconcile(rule *WatchRule) {
 	}
 }
 
-// moveProcessedLocked moves a converted source into the processed
-// folder, but only if it is still exactly the converted version.
-func (w *WatchService) moveProcessedLocked(rule *WatchRule, entry *WatchEntry) error {
-	info, err := os.Stat(entry.Path)
+// Preserve the source and the source-keyed dedupe record even when
+// archiving to a different volume. The snapshot and product must match.
+func (w *WatchService) archiveProcessedLocked(rule *WatchRule, entry *WatchEntry) error {
+	dst, err := archiveVerified(rule, entry)
 	if err != nil {
-		return fmt.Errorf("源文件已不在原处，未移动：%s", entry.Path)
-	}
-	if info.Size() != entry.Size || info.ModTime().UnixNano() != entry.ModUnixNano {
-		return fmt.Errorf("源文件在转换后已被替换，未移动：%s", entry.Path)
-	}
-	if err := os.MkdirAll(rule.ProcessedDir, 0700); err != nil {
 		return err
 	}
-	used := map[string]bool{}
-	if entries, err := os.ReadDir(rule.ProcessedDir); err == nil {
-		for _, e := range entries {
-			used[strings.ToLower(e.Name())] = true
-		}
-	}
-	oldKey := watchKey(entry.RuleID, entry.Path)
-	name := uniqueName(used, entry.Path, filepath.Ext(entry.Path), "file")
-	dst := filepath.Join(rule.ProcessedDir, name)
-	if err := os.Rename(entry.Path, dst); err != nil {
-		// Cross-volume fallback: copy then remove, verifying size.
-		data, err := os.ReadFile(entry.Path)
-		if err != nil {
-			return err
-		}
-		if err := writeFileAtomic(dst, data); err != nil {
-			return err
-		}
-		if err := os.Remove(entry.Path); err != nil {
-			return err
-		}
-	}
-	w.addHistoryLocked(rule, entry.Path, "moved", "源文件已移到 "+dst)
-	// The entry now points at the moved file so a same-named new file
-	// in the source folder is treated as new work.
-	entry.Path = dst
-	if info, err := os.Stat(dst); err == nil {
-		entry.Size = info.Size()
-		entry.ModUnixNano = info.ModTime().UnixNano()
-	}
-	// Re-key.
-	delete(w.entries, oldKey)
-	w.entries[watchKey(entry.RuleID, dst)] = entry
+	entry.ArchiveStatus = "archived"
+	w.addHistoryLocked(rule, entry.Path, "archived", "归档副本已核对："+dst+"；原件仍在原处")
 	return nil
 }

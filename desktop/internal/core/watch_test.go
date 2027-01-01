@@ -202,7 +202,7 @@ func TestWatchBoundedRetry(t *testing.T) {
 }
 
 // Move disposition + same-name new file afterwards.
-func TestWatchMoveDisposition(t *testing.T) {
+func TestWatchLegacyMoveArchivesCopy(t *testing.T) {
 	h := newWatchHarness(t)
 	src, out, processed := t.TempDir(), t.TempDir(), t.TempDir()
 	rule, err := h.watch.SaveRule(WatchRule{
@@ -220,8 +220,8 @@ func TestWatchMoveDisposition(t *testing.T) {
 	}
 	h.waitIdle(t)
 	h.watch.ScanNow(rule.ID) // reconcile + move
-	if fileExists(path) {
-		t.Fatal("source not moved")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "v1" {
+		t.Fatal("original must remain unchanged after archiving")
 	}
 	if !fileExists(filepath.Join(processed, "a.png")) {
 		t.Fatal("processed file missing")

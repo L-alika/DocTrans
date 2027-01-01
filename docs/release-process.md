@@ -53,11 +53,10 @@
 ### 构建前
 
 - [ ] 版本号确定，`CHANGELOG.md` 本版条目齐全，升级注意写明。
-- [ ] 授权：正式公钥已注入（`DOCTRANS_LICENSE_PUBLIC_KEY` 环境变量
-      或源码 `LicensePublicKeyB64`），私钥离线保管、未入库/未随包；
+- [ ] 授权：正式公钥已注入（`DOCTRANS_LICENSE_PUBLIC_KEY` 环境变量），私钥离线保管、未入库/未随包；
       用正式私钥给测试机发码并激活成功。存量旧码（V2、MAC 绑定）
       抽测可激活；旧版 AES 码确认已停用并有换发说明。
-- [ ] OCR 运行时/模型、LibreOffice 分发方式已拍板，载荷按
+- [ ] 完整私有 OCR/模型、LibreOffice、Fixed Version WebView2 与 PDFium 引擎/组件许可已核对。载荷按
       `desktop/installer/README.md` 清单组装，模型不是 LFS 指针，
       第三方许可文件齐全。
 
@@ -65,7 +64,7 @@
 
 - [ ] `go test ./...`、`go vet ./...`（含 `GOOS=windows`）全过；
       前端 `npm run build` 通过；Node 静态测试通过。
-- [ ] `desktop\installer\build-installer.ps1 -Version <版本>` 成功，
+- [ ] `desktop\installer\build-installer.ps1 @components -CheckOnly` 通过后，再执行正式构建（参数见安装器 README），
       记录安装包 SHA256；确认未把私钥/用户数据打进包。
 - [ ] 代码签名：有证书时设置 `DOCTRANS_SIGN_CERT_THUMBPRINT`，
       exe 与安装包均 `signtool verify /pa` 通过且带时间戳；
@@ -77,7 +76,7 @@
       开始菜单/桌面快捷方式、卸载列表可见。
 - [ ] 升级：旧版数据目录迁移（授权/模板/著录）后可用、不覆盖新数据；
       覆盖安装保留 `DocTrans-Go-Data`。
-- [ ] 卸载：默认保留数据、勾选删除才删、静默卸载保留数据；
+- [ ] 卸载：交互/静默均保留用户数据和非安装清单中的文件；
       重装到同目录数据可继续用。
 - [ ] 授权：试用期、激活、到期、换机不匹配、未授权限制（转换受限、
       数据可读）逐项核对。

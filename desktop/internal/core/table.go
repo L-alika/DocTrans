@@ -234,7 +234,7 @@ func RunTable(files []File, opts TableOptions, parent string, engine OcrEngine,
 		var pages []ocrPage
 		var err error
 		if strings.EqualFold(filepath.Ext(file.Path), ".pdf") {
-			pages, err = ocrPdfFile(engine, file, ocrOpts, dir, step, cancelled)
+			pages, err = recognizePDF(engine, file, ocrOpts, dir, false, step, cancelled)
 		} else {
 			pages, err = ocrImageFile(engine, file, ocrOpts, dir)
 		}

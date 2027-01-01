@@ -80,7 +80,7 @@ var migrationRules = []migrationRule{
 	{[]string{"preferences.json", "config/preferences.json"},
 		"preferences.json", "界面偏好", false},
 	{[]string{"tasks.json", "database/tasks.json"},
-		"tasks.json", "任务记录", false},
+		legacyTaskArchive, "旧版任务历史（只读）", false},
 	{[]string{"watch.json", "database/watch.json"},
 		"watch.json", "文件夹监控规则", false},
 	{[]string{"fulltext-index.json", "database/fulltext-index.json"},
@@ -226,26 +226,18 @@ func copyFileNoOverwrite(src, dest string, dryRun bool) MigrationEntry {
 		return entry
 	}
 	_ = os.Chmod(tmpName, 0600)
-	// Link instead of rename where possible so an existing dest can
-	// never be clobbered by a race; fall back to rename after a
-	// final existence check (cross-filesystem temp is same-dir, so
-	// link normally works).
-	if err := os.Link(tmpName, dest); err != nil {
-		if _, statErr := os.Stat(dest); statErr == nil {
-			os.Remove(tmpName)
+	if err := publishNew(tmpName, dest); err != nil {
+		_ = os.Remove(tmpName)
+		if errors.Is(err, os.ErrExist) {
 			entry.Action = "skipped-exists"
-			entry.Note = "新位置已有文件，未覆盖"
-			return entry
-		}
-		if err := os.Rename(tmpName, dest); err != nil {
-			os.Remove(tmpName)
+			entry.Note = "目标已有文件，未覆盖"
+		} else {
 			entry.Action = "error"
 			entry.Note = err.Error()
-			return entry
 		}
-	} else {
-		os.Remove(tmpName)
+		return entry
 	}
+	_ = os.Remove(tmpName)
 	// Verify the copy byte-for-byte.
 	srcHash, srcErr := fileHash(src)
 	dstHash, dstErr := fileHash(dest)
@@ -293,8 +285,20 @@ func MigrateLegacyData(sourceRoot, dataDir string, dryRun bool) (MigrationReport
 	}
 	absSrc, _ := filepath.Abs(sourceRoot)
 	absDst, _ := filepath.Abs(dataDir)
-	if strings.EqualFold(absSrc, absDst) {
-		return report, errors.New("旧版目录与新数据目录相同，无需迁移")
+	if dirWithin(absSrc, absDst) || dirWithin(absDst, absSrc) {
+		return report, errors.New("旧版和新版数据目录不能相同或互相嵌套")
+	}
+	if !dryRun {
+		preview, e := MigrateLegacyData(sourceRoot, dataDir, true)
+		if e != nil {
+			return report, e
+		}
+		if preview.Errors > 0 {
+			preview.DryRun = false
+			preview.Copied = 0
+			preview.Message = "预检有错误，未写入任何文件。"
+			return preview, nil
+		}
 	}
 	for _, rule := range migrationRules {
 		for _, rel := range rule.legacyRel {
@@ -304,7 +308,9 @@ func MigrateLegacyData(sourceRoot, dataDir string, dryRun bool) (MigrationReport
 				continue
 			}
 			dest := filepath.Join(dataDir, filepath.FromSlash(rule.destRel))
-			if rule.tree {
+			if rule.destRel == legacyTaskArchive {
+				report.Entries = append(report.Entries, importTaskHistory(src, dest, dryRun))
+			} else if rule.tree {
 				before := len(report.Entries)
 				copyTreeNoOverwrite(src, dest, dryRun, &report)
 				for i := before; i < len(report.Entries); i++ {

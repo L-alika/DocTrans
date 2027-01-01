@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,144 +146,6 @@ func officeToPdf(soffice string, file File, workDir string) (string, error) {
 	return pdfPath, nil
 }
 
-// renderPdfToOfdPages renders every PDF page to a PNG through
-// LibreOffice (split into single-page PDFs first, because its PNG
-// export only exports page 1) and returns image OFD pages.
-func renderPdfToOfdPages(pdfPath string, dpi int, workDir string,
-	step func(string), cancelled func() bool) ([]ofdPage, error) {
-	soffice, err := findLibreOffice()
-	if err != nil {
-		return nil, err
-	}
-	dims, err := api.PageDimsFile(pdfPath)
-	if err != nil {
-		return nil, fmt.Errorf("无法读取 PDF：%w", err)
-	}
-	if len(dims) == 0 {
-		return nil, errors.New("PDF 没有页面")
-	}
-	splitDir := filepath.Join(workDir, "split")
-	if err := os.MkdirAll(splitDir, 0700); err != nil {
-		return nil, err
-	}
-	if err := api.SplitFile(pdfPath, splitDir, 1, nil); err != nil {
-		return nil, fmt.Errorf("拆分 PDF 页失败：%w", err)
-	}
-	entries, err := os.ReadDir(splitDir)
-	if err != nil {
-		return nil, err
-	}
-	// pdfcpu names split files <base>_1.pdf, <base>_2.pdf, ... in
-	// page order when sorted numerically by suffix.
-	pageFiles := make([]string, len(dims))
-	base := strings.TrimSuffix(filepath.Base(pdfPath), filepath.Ext(pdfPath))
-	for i := range dims {
-		want := fmt.Sprintf("%s_%d.pdf", base, i+1)
-		for _, e := range entries {
-			if e.Name() == want {
-				pageFiles[i] = filepath.Join(splitDir, want)
-			}
-		}
-		if pageFiles[i] == "" {
-			return nil, fmt.Errorf("拆分 PDF 缺第 %d 页", i+1)
-		}
-	}
-	profile := filepath.Join(workDir, "lo-profile")
-	pngDir := filepath.Join(workDir, "png")
-	if err := os.MkdirAll(pngDir, 0700); err != nil {
-		return nil, err
-	}
-	pages := make([]ofdPage, 0, len(dims))
-	for i, dim := range dims {
-		if cancelled != nil && cancelled() {
-			return nil, errors.New("已取消，未保留本批次结果")
-		}
-		step(fmt.Sprintf("渲染第 %d / %d 页", i+1, len(dims)))
-		pw := int(dim.Width/72*float64(dpi) + 0.5)
-		ph := int(dim.Height/72*float64(dpi) + 0.5)
-		filter := fmt.Sprintf(`png:impress_png_Export:{"PixelWidth":{"type":"long","value":%d},"PixelHeight":{"type":"long","value":%d}}`, pw, ph)
-		if err := runLibreOffice(soffice, profile, filter, pngDir, pageFiles[i], 5*time.Minute); err != nil {
-			return nil, err
-		}
-		pngName := strings.TrimSuffix(filepath.Base(pageFiles[i]), ".pdf") + ".png"
-		data, err := os.ReadFile(filepath.Join(pngDir, pngName))
-		if err != nil {
-			return nil, fmt.Errorf("第 %d 页渲染未生成图片", i+1)
-		}
-		img, _, err := decodeImage(data)
-		if err != nil {
-			return nil, fmt.Errorf("第 %d 页渲染图片无法解码：%w", i+1, err)
-		}
-		jpegData, err := encodeJPEG(toNRGBA(img))
-		if err != nil {
-			return nil, err
-		}
-		pages = append(pages, ofdPage{imgData: jpegData, imgFormat: "JPEG",
-			imgW: img.Bounds().Dx(), imgH: img.Bounds().Dy(),
-			pageWmm: dim.Width * 25.4 / 72, pageHmm: dim.Height * 25.4 / 72})
-	}
-	return pages, nil
-}
-
-// extractPdfImages pulls each page's largest embedded image out of a
-// scanned PDF, mirroring ocrPdfFile but without recognition.
-func extractPdfImages(file File, step func(string), cancelled func() bool) ([]pdfPageImage, error) {
-	if _, err := readChecked(file); err != nil {
-		return nil, err
-	}
-	dims, err := api.PageDimsFile(file.Path)
-	if err != nil {
-		return nil, fmt.Errorf("无法读取 PDF：%w", err)
-	}
-	f, err := os.Open(file.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	extracted, err := api.ExtractImagesRaw(f, nil, nil)
-	if err != nil {
-		return nil, fmt.Errorf("提取 PDF 页图失败：%w", err)
-	}
-	extracted = reorderExtractedImages(extracted, len(dims))
-	pages := make([]pdfPageImage, 0, len(dims))
-	for i, dim := range dims {
-		if cancelled != nil && cancelled() {
-			return nil, errors.New("已取消，未保留本批次结果")
-		}
-		step(fmt.Sprintf("提取 %s 第 %d / %d 页", filepath.Base(file.Path), i+1, len(dims)))
-		var bestData []byte
-		var bestW, bestH int
-		if i < len(extracted) {
-			for _, img := range extracted[i] {
-				if img.IsImgMask || img.Thumb {
-					continue
-				}
-				data, err := io.ReadAll(img.Reader)
-				if err != nil {
-					continue
-				}
-				w, h := embeddedImageDims(data, img.Width, img.Height)
-				if bestData == nil || w*h > bestW*bestH {
-					bestData, bestW, bestH = data, w, h
-				}
-			}
-		}
-		if bestData == nil {
-			return nil, fmt.Errorf("第 %d 页没有可提取的扫描图：%w", i+1, errNoPageImage)
-		}
-		decoded, _, err := decodeImage(bestData)
-		if err != nil {
-			if raw := rawRGB(bestData, bestW, bestH); raw != nil {
-				decoded = raw
-			} else {
-				return nil, fmt.Errorf("第 %d 页扫描图无法解码：%w", i+1, err)
-			}
-		}
-		pages = append(pages, pdfPageImage{img: toNRGBA(decoded), pageWpt: dim.Width, pageHpt: dim.Height})
-	}
-	return pages, nil
-}
-
 // OfficeOptions: Output is "pdf", "ofd-single" or "ofd-double".
 type OfficeOptions struct {
 	Output string
@@ -366,28 +227,9 @@ func RunOffice(files []File, opts OfficeOptions, parent string, engine OcrEngine
 				result.Bytes += int64(len(data))
 				return nil
 			}
-			pages, err := renderPdfToOfdPages(pdfPath, 200, fileWork, step, cancelled)
+			pages, err := officePDFPages(engine, pdfPath, opts, fileWork, step, cancelled)
 			if err != nil {
 				return err
-			}
-			if opts.Output == "ofd-double" {
-				for pi := range pages {
-					img, _, err := decodeImage(pages[pi].imgData)
-					if err != nil {
-						return err
-					}
-					final, items, err := recognizePage(engine, toNRGBA(img), fileWork, opts.Deskew)
-					if err != nil {
-						return err
-					}
-					jpegData, err := encodeJPEG(final)
-					if err != nil {
-						return err
-					}
-					pages[pi].imgData = jpegData
-					pages[pi].imgW, pages[pi].imgH = final.Bounds().Dx(), final.Bounds().Dy()
-					pages[pi].items = items
-				}
 			}
 			data, err := buildOFD(pages)
 			if err != nil {

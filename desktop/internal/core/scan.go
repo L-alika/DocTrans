@@ -18,10 +18,11 @@ import (
 )
 
 type File struct {
-	Path   string
-	Kind   string
-	Size   int64
-	Detail string
+	snapshotPath string // immutable watch input (not accepted from or exposed to the UI)
+	Path         string
+	Kind         string
+	Size         int64
+	Detail       string
 }
 type entry struct {
 	size, stamp int64

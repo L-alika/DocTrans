@@ -1,35 +1,25 @@
-; DocTrans (Go edition) NSIS installer — stage 10.
-;
-; Build (Windows, NSIS 3.x):
-;   makensis /DAPP_VERSION=1.4.0 /DPAYLOAD_DIR=..\out\payload DocTrans.nsi
-; or use build-installer.ps1 in this directory, which stages the
-; payload, optionally code-signs, and prints SHA256.
-;
-; Payload layout (see README.md for the full manifest):
-;   payload\DocTrans.exe          main program (required)
-;   payload\ocr\...               OCR scripts/runtime/models (optional)
-;   payload\libreoffice\...       portable LibreOffice (optional)
-;   payload\README.md             user readme (optional)
-;
-; Per-user install (no admin): default %LOCALAPPDATA%\Programs\DocTrans,
-; user may choose any writable directory. User data lives in
-; <install>\DocTrans-Go-Data and is kept on uninstall unless the user
-; explicitly confirms deletion; silent uninstall always keeps data.
-
+﻿; DocTrans Go/Wails Windows x64. Use build-installer.ps1 (offline release inputs required).
 Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user
 SetCompressor /FINAL lzma
 SetCompressorDictSize 32
 CRCCheck force
+AllowSkipFiles off
 ShowInstDetails show
 ShowUninstDetails show
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.4.0"
+  !error "Use build-installer.ps1 with an explicit version"
 !endif
 !ifndef PAYLOAD_DIR
-  !define PAYLOAD_DIR "..\out\payload"
+  !error "Verified offline payload is required"
+!endif
+!ifndef APP_VERSION_QUAD
+  !error "Numeric Windows version is required"
+!endif
+!ifndef SETUP_OUT
+  !error "Unique output path is required"
 !endif
 !ifndef ICON_FILE
   !define ICON_FILE "..\..\electron-app\assets\icon.ico"
@@ -40,21 +30,68 @@ ShowUninstDetails show
 !define DATA_DIR_NAME "DocTrans-Go-Data"
 
 Name "${APP_NAME}"
-OutFile "DocTrans-Setup-${APP_VERSION}.exe"
+OutFile "${SETUP_OUT}"
 InstallDir "$LOCALAPPDATA\Programs\DocTrans"
 InstallDirRegKey HKCU "${APP_KEY}" "InstallLocation"
 Icon "${ICON_FILE}"
 UninstallIcon "${ICON_FILE}"
-VIProductVersion "${APP_VERSION}.0"
+VIProductVersion "${APP_VERSION_QUAD}"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "CompanyName" "Alika"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2018 Alika"
 VIAddVersionKey "FileDescription" "${APP_NAME} 安装程序"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
+!include "${PAYLOAD_DIR}\components.nsh"
+; Never install or remove through a reparse point in a package-managed path.
+!macro RejectReparse NAME
+  StrCpy $8 "${NAME}"
+  System::Call /NOUNLOAD 'kernel32::GetFileAttributesW(w r8) i.r7'
+  ${If} $7 != -1
+    IntOp $7 $7 & 0x400
+    ${If} $7 != 0
+      Abort "安装路径含链接或重解析点，未继续：${NAME}"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro RemoveOwned NAME
+  ${If} ${FileExists} "${NAME}"
+    Delete "${NAME}"
+    ${If} ${FileExists} "${NAME}"
+      Abort "文件正在使用或无法删除：${NAME}。请关闭相关程序，再次卸载。"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro InvalidFolder WHY
+  MessageBox MB_ICONSTOP|MB_OK "${WHY}" /SD IDOK
+  Abort "${WHY}"
+!macroend
+
+!macro GuardDirectories
+  StrCpy $6 "$INSTDIR"
+  ${Do}
+    !insertmacro RejectReparse "$6"
+    ${GetParent} "$6" $7
+    ${If} $7 == ""
+    ${OrIf} $7 == $6
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $6 "$7"
+  ${Loop}
+  !insertmacro RejectReparse "$INSTDIR\DocTrans.exe"
+  !insertmacro RejectReparse "$INSTDIR\Uninstall.exe"
+  !insertmacro RejectReparse "$INSTDIR\README.md"
+  !insertmacro RejectReparse "$INSTDIR\LICENSE.txt"
+  !insertmacro RejectReparse "$INSTDIR\${DATA_DIR_NAME}"
+  !insertmacro ScanPayloadPaths
+!macroend
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${ICON_FILE}"
@@ -63,6 +100,7 @@ VIAddVersionKey "FileDescription" "${APP_NAME} 安装程序"
 !define MUI_FINISHPAGE_RUN_TEXT "立即运行 ${APP_NAME}"
 
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDestination
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
@@ -81,18 +119,47 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function CheckDestination
+  StrCpy $0 "$INSTDIR" 2
+  ${GetRoot} "$INSTDIR" $1
+  System::Call 'kernel32::GetDriveTypeW(w "$1\") i.r3'
+  ${If} $3 == 4
+  ${OrIf} $0 == "\\"
+  ${OrIf} $1 == "$INSTDIR"
+  ${OrIf} "$1\" == "$INSTDIR"
+    !insertmacro InvalidFolder "请选择本机可写的专用文件夹，不要使用盘符根目录或网络共享。"
+  ${EndIf}
+  ReadRegStr $0 HKCU "${APP_KEY}" "InstallLocation"
+  ${If} $0 != ""
+    ${If} $0 != $INSTDIR
+      !insertmacro InvalidFolder "旧版已安装到其他位置。请先卸载保留数据，再选择新位置。"
+    ${EndIf}
+    Return
+  ${EndIf}
+  ; First install: permit only an empty destination or retained user data.
+  FindFirst $1 $2 "$INSTDIR\*"
+  ${DoWhile} $2 != ""
+    ${If} $2 != "."
+    ${AndIf} $2 != ".."
+    ${AndIf} $2 != "${DATA_DIR_NAME}"
+      FindClose $1
+      !insertmacro InvalidFolder "所选目录内已有其他文件。请创建一个用于档通的空文件夹。"
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  FindClose $1
+FunctionEnd
+
 Section "主程序（必需）" SecMain
   SectionIn RO
+  Call CheckDestination
+  !insertmacro GuardDirectories
   SetOutPath "$INSTDIR"
   SetOverwrite on
   File "${PAYLOAD_DIR}\DocTrans.exe"
-  ; Optional payload components are included when staged; the
-  ; /nonfatal flag keeps a program-only package buildable.
-  File /nonfatal "${PAYLOAD_DIR}\README.md"
-  SetOutPath "$INSTDIR\ocr"
-  File /nonfatal /r "${PAYLOAD_DIR}\ocr\*.*"
-  SetOutPath "$INSTDIR\libreoffice"
-  File /nonfatal /r "${PAYLOAD_DIR}\libreoffice\*.*"
+  File "${PAYLOAD_DIR}\README.md"
+  File "${PAYLOAD_DIR}\LICENSE.txt"
+  !insertmacro InstallPayload
   SetOutPath "$INSTDIR"
 
   ; Start menu shortcuts (always) — uninstall entry included.
@@ -120,7 +187,7 @@ Section "桌面快捷方式" SecDesktop
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "档通主程序及随包 OCR / LibreOffice 组件（按打包内容）"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "档通主程序、OCR、Office 转换、离线界面组件及许可说明"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面创建快捷方式"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -133,33 +200,21 @@ Section "Uninstall"
   ${If} $0 != $INSTDIR
     Abort "安装目录与卸载记录不一致，未删除任何文件。"
   ${EndIf}
+  !insertmacro GuardDirectories
   SetOutPath "$TEMP"
-  ; If the program is still running this delete fails and we stop,
-  ; keeping the uninstall entry so the user can retry after exit.
-  ClearErrors
-  Delete "$INSTDIR\DocTrans.exe"
-  IfErrors 0 +2
-  Abort "请退出档通后重新卸载。"
-
-  Delete "$INSTDIR\README.md"
-  RMDir /r "$INSTDIR\ocr"
-  RMDir /r "$INSTDIR\libreoffice"
+  ; A locked file keeps the uninstall registration for a retry.
+  ; Files successfully removed by a previous attempt are not errors.
+  !insertmacro RemoveOwned "$INSTDIR\DocTrans.exe"
+  !insertmacro RemoveOwned "$INSTDIR\README.md"
+  !insertmacro RemoveOwned "$INSTDIR\LICENSE.txt"
+  !insertmacro RemovePayload
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
   Delete "$DESKTOP\${APP_NAME}.lnk"
 
-  ; User data: kept by default and always kept on silent uninstall.
-  ; Deletion needs an explicit Yes (default button is No).
-  IfSilent keepData
-  IfFileExists "$INSTDIR\${DATA_DIR_NAME}\*.*" 0 keepData
-  MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 \
-    "是否同时删除用户数据（授权、模板、著录、任务记录、全文索引）？$\r$\n数据位置：$INSTDIR\${DATA_DIR_NAME}$\r$\n选「否」保留数据，重新安装到同一目录可继续使用。自选的外部输出目录不受影响。" \
-    IDYES deleteData IDNO keepData
-  deleteData:
-    RMDir /r "$INSTDIR\${DATA_DIR_NAME}"
-  keepData:
-
+  ; Preserve DocTrans-Go-Data, personal documents and unrecognised files in
+  ; both interactive and silent mode. The user may remove them separately.
   DeleteRegKey HKCU "${APP_KEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
