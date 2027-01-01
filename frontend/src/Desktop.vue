@@ -11,6 +11,8 @@ import ReleasePanel from './ReleasePanel.vue'
 
 const api = desktop!
 const PageEditor = defineAsyncComponent(() => import('./PageEditor.vue'))
+const PageNumbersPanel = defineAsyncComponent(() => import('./PageNumbersPanel.vue'))
+const numberEditor = ref(0)
 type View = 'convert' | 'tasks' | 'archive' | 'release'
 const views: {id: View; title: string}[] = [
   {id:'convert',title:'文档转换'}, {id:'tasks',title:'任务中心'}, {id:'archive',title:'档案著录'}, {id:'release',title:'授权与更新'}
@@ -134,7 +136,7 @@ async function pick(folder:boolean){
 }
 function openShortcut(event:KeyboardEvent){
   if(event.defaultPrevented || event.isComposing || event.keyCode===229 || event.repeat || !event.ctrlKey ||
-     event.altKey || event.metaKey || event.key.toLowerCase()!=='o' || view.value!=='convert' || editor.value)return
+     event.altKey || event.metaKey || event.key.toLowerCase()!=='o' || view.value!=='convert' || editor.value || numberEditor.value)return
   const target=event.target
   if(target instanceof Element && target.closest('input:not([type=radio]),textarea,select,[contenteditable=true],dialog'))return
   event.preventDefault()
@@ -199,6 +201,7 @@ async function convert(){
   if(blocked.value || reason.value || view.value!=='convert' || !task.value)return
   const id=selected.value, op=active.value.id, count=task.value.Count, spec=batchSpec()
   if(op==='pages'||op==='raster'){editor.value=id;return}
+  if(op==='page-numbers'){numberEditor.value=id;return}
   busy.value=true;resetFeedback();progress.value='请选择保存位置…'
   try {
     if(op==='images'){
@@ -226,7 +229,7 @@ onMounted(async()=>{
   const rt=window.runtime
   if(rt){
     stopStep=rt.EventsOn('pdf-step',s=>{if(busy.value)progress.value=s})
-    stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !editor.value)select(id);else void refresh()})
+    stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !editor.value && !numberEditor.value)select(id);else void refresh()})
     stopError=rt.EventsOn('scan-error',fail);rt.OnFileDrop(()=>{},false)
   }
   timer=window.setInterval(()=>{if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()},600)
@@ -338,7 +341,8 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
 <label>近空白 %<input type="number" min="0" step="0.1" v-model.number="qcOpts.NearBlankPercent" :disabled="busy"></label>
 <label>模糊警告线<input type="number" min="0" v-model.number="qcOpts.BlurWarn" :disabled="busy"></label>
 <label>模糊不合格线<input type="number" min="0" v-model.number="qcOpts.BlurFail" :disabled="busy"></label>
-<span class="hint">低于阈值判警告/不合格；报告导出为 CSV，原文件不变</span>
+<label>每份逐页上限<input type="number" min="1" max="10000" v-model.number="qcOpts.MaxPages" :disabled="busy"></label>
+<span class="hint">PDF 按整页可见内容抽样；仅可确认的主扫描图判 DPI/模糊，复杂页面请人工核对。加页码等排版前请先质检原件；仅检查当前文件的可见内容。报告导出 CSV，不改原件。</span>
 </div>
 <div v-if="active.id==='table'" class="image-opts">
 <label>导出格式<select v-model="tableOpts.Format" :disabled="busy">
@@ -350,7 +354,7 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
       <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
-        <p id="process-hint">{{reason || (['pages','raster'].includes(active.id)?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
+        <p id="process-hint">{{reason || (['pages','raster','page-numbers'].includes(active.id)?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
         <button v-if="needsOcr && !ocrChecking && !ocrStatus?.Ready" :disabled="blocked" @click="checkOcr">重新检查 OCR</button>
         <button v-if="needsOffice && !officeChecking && !officeStatus?.Ready" :disabled="blocked" @click="checkOffice">重新检查 Office</button>
         <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
@@ -363,9 +367,9 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
   <div v-if="qcReport && view==='convert'" class="sheet report">
     <template v-for="f in qcReport.Files" :key="f.Path">
       <div v-if="f.Status!=='PASS'"><b>{{f.Name}} · {{f.Status==='FAIL'?'不合格':'警告'}}</b>
-      <span v-for="c in f.Checks.filter(c=>c.Status!=='PASS')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
+      <span v-for="c in f.Checks.filter(c=>c.Status!=='PASS'||c.Name==='整页检测范围')" :key="c.Name"> {{c.Name}}：{{c.Measured}} {{c.Message}}；</span></div>
     </template>
-    <div v-if="qcReport.Total>0 && qcReport.Pass===qcReport.Total">全部通过</div>
+    <div v-if="qcReport.Total>0 && qcReport.Pass===qcReport.Total"><b>全部通过</b><small>（本次质检阈值与采样范围内）</small></div>
   </div>
   <div v-if="view==='archive'" class="sheet panel"><ArchivePanel :task-id="selected" :task-ready="sourceReady" :busy="busy" @busy="busy=$event"/></div>
   <div v-if="view==='tasks'" class="sheet panel"><TaskPanel :task-id="selected" :task-ready="sourceReady"/></div>
@@ -391,6 +395,7 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
   </details>
 </main>
 <PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="editor=0"/>
+<PageNumbersPanel v-if="numberEditor" :id="numberEditor" @close="numberEditor=0"/>
 </template>
 <style scoped>
 .appbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:10px clamp(14px,3vw,38px);background:var(--paper);border-bottom:1px solid var(--edge)}

@@ -1,15 +1,9 @@
 package core
 
-// Conversion preflight QC, ported from the old Java PreflightQcService
-// with the same checks and default thresholds (QcProperties): format
-// consistency, DPI (warn <200, fail <150), blank page (non-white ratio
-// warn <1%, fail <0.1%), blur (Laplacian variance warn <500, fail <100).
-// Thresholds are adjustable per run. Differences from the Java version,
-// forced by the Go stack: PDF pages are judged on their largest
-// embedded image (pdfcpu cannot render pages), so a vector PDF gets a
-// "no embedded scan" warning instead of rendered blank/blur checks,
-// and PDF effective DPI assumes the scan fills the page. Multi-frame
-// TIFF checks each main image directory, with an explicit quality limit. Skew detection is not ported.
+// Conversion preflight QC: format, image DPI, blank/near-blank and
+// Laplacian sampling. PDF uses bounded whole-page rendering (qc_pdf.go)
+// rather than equating an embedded image with the page as displayed.
+// TIFF visits each main image directory; skew is not checked.
 
 import (
 	"bytes"
@@ -17,14 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/pdfcpu/pdfcpu/pkg/api"
-	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
 // QcOptions holds the adjustable thresholds. Zero fields take the old
@@ -135,8 +125,14 @@ func RunQc(files []File, opts QcOptions, parent string, step func(string), cance
 		if cancelled != nil && cancelled() {
 			return QcReport{}, errors.New("已取消，未保留本批次结果")
 		}
-		step(fmt.Sprintf("质检 %d / %d：%s", i+1, len(files), filepath.Base(file.Path)))
-		result := inspectQc(file, opts, cancelled)
+		if step != nil {
+			step(fmt.Sprintf("质检 %d / %d：%s", i+1, len(files), filepath.Base(file.Path)))
+		}
+		result := inspectQc(file, opts, func(p string) {
+			if step != nil {
+				step(fmt.Sprintf("质检 %d/%d：%s · %s", i+1, len(files), filepath.Base(file.Path), p))
+			}
+		}, cancelled)
 		if cancelled != nil && cancelled() {
 			return QcReport{}, errors.New("已取消，未保留本批次结果")
 		}
@@ -150,9 +146,15 @@ func RunQc(files []File, opts QcOptions, parent string, step func(string), cance
 		}
 		report.Files = append(report.Files, result)
 	}
+	if cancelled != nil && cancelled() {
+		return QcReport{}, errors.New("已取消，未保留本批次结果")
+	}
 	csv := qcReportCSV(report)
 	if err := os.WriteFile(filepath.Join(dir, "质检报告.csv"), csv, 0600); err != nil {
 		return QcReport{}, err
+	}
+	if cancelled != nil && cancelled() {
+		return QcReport{}, errors.New("已取消，未保留本批次结果")
 	}
 	report.Dir = dir
 	report.Message = fmt.Sprintf("质检 %d 个文件：通过 %d、警告 %d、不合格 %d",
@@ -232,11 +234,15 @@ func sniffFormat(head []byte) string {
 	return ""
 }
 
-func inspectQc(file File, opts QcOptions, cancelled func() bool) QcFileResult {
+func inspectQc(file File, opts QcOptions, step func(string), cancelled func() bool) QcFileResult {
 	r := QcFileResult{Path: file.Path, Name: filepath.Base(file.Path), Size: file.Size}
-	data, err := readChecked(file)
+	data, err := readQcSnapshot(file)
 	if err != nil {
-		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", err.Error()})
+		if errors.Is(err, errQcInputLimit) {
+			r.Checks = append(r.Checks, QcCheck{"检测范围", "WARN", "未检测", err.Error()})
+		} else {
+			r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", err.Error()})
+		}
 		return finishQc(&r)
 	}
 	r.Size = int64(len(data))
@@ -258,7 +264,7 @@ func inspectQc(file File, opts QcOptions, cancelled func() bool) QcFileResult {
 		r.Checks = append(r.Checks, QcCheck{"格式一致性", "PASS", magic, ""})
 	}
 	if magic == "pdf" {
-		inspectQcPdf(file, &r, opts, cancelled)
+		inspectQcPdf(data, &r, opts, step, cancelled)
 	} else {
 		inspectQcImage(data, magic, &r, opts)
 	}
@@ -342,101 +348,6 @@ func inspectQcFrame(img image.Image, dpi float64, hasDPI bool, r *QcFileResult, 
 		r.Checks = append(r.Checks, item)
 	}
 	r.Checks = append(r.Checks, pageQualityChecks(img, "", opts)...)
-}
-
-func inspectQcPdf(file File, r *QcFileResult, opts QcOptions, cancelled func() bool) {
-	dims, err := api.PageDimsFile(file.Path)
-	if err != nil {
-		name := "完整性"
-		msg := "PDF 无法打开：" + err.Error()
-		if strings.Contains(strings.ToLower(err.Error()), "password") {
-			name = "加密"
-			msg = "PDF 已加密且无口令，无法转换"
-		}
-		r.Checks = append(r.Checks, QcCheck{name, "FAIL", "-", msg})
-		return
-	}
-	r.Pages = len(dims)
-	if len(dims) == 0 {
-		r.Checks = append(r.Checks, QcCheck{"页数", "FAIL", "0 页", "PDF 无页面"})
-		return
-	}
-	if len(dims) > 1000 {
-		r.Checks = append(r.Checks, QcCheck{"页数", "WARN", fmt.Sprintf("%d 页", len(dims)), "页数异常多，确认是否为合并件"})
-	} else {
-		r.Checks = append(r.Checks, QcCheck{"页数", "PASS", fmt.Sprintf("%d 页", len(dims)), ""})
-	}
-	f, err := os.Open(file.Path)
-	if err != nil {
-		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", err.Error()})
-		return
-	}
-	defer f.Close()
-	extracted, err := api.ExtractImagesRaw(f, nil, nil)
-	if err != nil {
-		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", "提取 PDF 页图失败：" + err.Error()})
-		return
-	}
-	extracted = reorderExtractedImages(extracted, len(dims))
-	checked := min(len(dims), opts.MaxPages)
-	minDpi := math.Inf(1)
-	anyImage := false
-	for i := 0; i < checked; i++ {
-		if cancelled != nil && cancelled() {
-			return
-		}
-		var bestData []byte
-		var bestW, bestH int
-		if i < len(extracted) {
-			for _, img := range extracted[i] {
-				if img.IsImgMask || img.Thumb {
-					continue
-				}
-				data, err := io.ReadAll(img.Reader)
-				if err != nil {
-					continue
-				}
-				w, h := embeddedImageDims(data, img.Width, img.Height)
-				if bestData == nil || w*h > bestW*bestH {
-					bestData, bestW, bestH = data, w, h
-				}
-			}
-		}
-		label := fmt.Sprintf("第%d页", i+1)
-		if bestData == nil {
-			continue
-		}
-		anyImage = true
-		// Effective DPI assuming the scan fills the page; the Java
-		// version used the exact placement matrix, which pdfcpu does
-		// not expose. Small placed images (logos) read low here.
-		if dims[i].Width > 0 && dims[i].Height > 0 {
-			dpi := math.Min(float64(bestW)/(dims[i].Width/72), float64(bestH)/(dims[i].Height/72))
-			if dpi < minDpi {
-				minDpi = dpi
-			}
-		}
-		decoded, _, err := decodeImage(bestData)
-		if err != nil {
-			if raw := rawRGB(bestData, bestW, bestH); raw != nil {
-				decoded = raw
-			} else {
-				r.Checks = append(r.Checks, QcCheck{label + " 完整性", "FAIL", "-", "该页扫描图无法解码"})
-				continue
-			}
-		}
-		r.Checks = append(r.Checks, pageQualityChecks(decoded, label, opts)...)
-	}
-	if !anyImage {
-		r.Checks = append(r.Checks, QcCheck{"分辨率", "WARN", "无内嵌扫描图",
-			"未检出内嵌扫描图，可能是原生电子 PDF；空白/模糊未逐页检测"})
-	} else if !math.IsInf(minDpi, 1) {
-		r.Checks = append(r.Checks, dpiCheck(minDpi, "内嵌图最低有效DPI（按整页估算）", opts))
-	}
-	if len(dims) > checked {
-		r.Checks = append(r.Checks, QcCheck{"逐页检测范围", "WARN",
-			fmt.Sprintf("前 %d/%d 页", checked, len(dims)), "超出逐页检测上限，其余页未检"})
-	}
 }
 
 // pageQualityChecks mirrors the old blank/blur logic: only non-PASS
@@ -670,39 +581,4 @@ func tiffDPIAt(data []byte, bo binary.ByteOrder, ifd int) (float64, bool) {
 		return xRes * 2.54, true
 	}
 	return 0, false
-}
-
-// embeddedImageDims returns an embedded image's pixel size. pdfcpu's
-// ExtractImagesRaw leaves Width/Height at zero, so read the image
-// header instead; the pdfcpu values are only a fallback.
-func embeddedImageDims(data []byte, fallbackW, fallbackH int) (int, int) {
-	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil &&
-		cfg.Width > 0 && cfg.Height > 0 {
-		return cfg.Width, cfg.Height
-	}
-	return fallbackW, fallbackH
-}
-
-// reorderExtractedImages puts pdfcpu's extracted page images back in
-// page order. ExtractImagesRaw iterates a page-selection map, so its
-// result order is random; each image carries its 1-based PageNr.
-// Without this, multi-page scanned PDFs could come out shuffled.
-func reorderExtractedImages(extracted []map[int]model.Image, pages int) []map[int]model.Image {
-	out := make([]map[int]model.Image, pages)
-	placed := false
-	for _, page := range extracted {
-		for _, img := range page {
-			if img.PageNr >= 1 && img.PageNr <= pages {
-				if out[img.PageNr-1] == nil {
-					out[img.PageNr-1] = map[int]model.Image{}
-				}
-				out[img.PageNr-1][img.ObjNr] = img
-				placed = true
-			}
-		}
-	}
-	if !placed {
-		return extracted
-	}
-	return out
 }

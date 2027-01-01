@@ -1,7 +1,7 @@
 import type { Row, Settings, Task } from './bridge'
 
 export type Mode = Settings['Mode']
-export type Tool = 'images' | 'pages' | 'raster' | 'merge' | 'split' | 'optimize' | 'process' | 'ocr' | 'ofd' | 'office' | 'qc' | 'table'
+export type Tool = 'images' | 'pages' | 'raster' | 'merge' | 'split' | 'optimize' | 'page-numbers' | 'process' | 'ocr' | 'ofd' | 'office' | 'qc' | 'table'
 export const modes: { id: Mode; title: string; detail: string }[] = [
   { id: 'quick', title: '快速转换', detail: '按文件类型直接处理，不做文字识别。' },
   { id: 'hd', title: '高清转换', detail: '识别扫描件，生成可搜索的 PDF；Office 文档保留原有文字。' },
@@ -14,6 +14,7 @@ export const tools: { id: Tool; title: string; group: string; action: string; de
   { id: 'merge', title: '合并 PDF', group: 'PDF', action: '合并 PDF', detail: '按当前文件顺序将多份 PDF 合成一份新文档。' },
   { id: 'split', title: '拆分 PDF', group: 'PDF', action: '拆分 PDF', detail: '将一份 PDF 逐页保存为独立文件。' },
   { id: 'optimize', title: '压缩 PDF', group: 'PDF', action: '压缩 PDF', detail: '优化 PDF 结构，不重压原图。' },
+  { id: 'page-numbers', title: '添加 PDF 页码', group: 'PDF', action: '设置页码', detail: '为单份 PDF 的指定页面添加连续页脚编号，另存为新文件。' },
   { id: 'office', title: 'Office 导出', group: '文档', action: '导出文档', detail: '用本地 Office 转换组件导出 PDF 或 OFD。' },
   { id: 'process', title: '图片处理', group: '图像与识别', action: '处理图片', detail: '调整图片格式、大小或清晰度，保留原文件。' },
   { id: 'ocr', title: '扫描件转可搜索 PDF', group: '图像与识别', action: '识别为 PDF', detail: '本地识别扫描图片或扫描 PDF 的文字，不用于重做已有文字层的 PDF。' },

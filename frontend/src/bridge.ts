@@ -86,9 +86,14 @@ export type PresetOptions =
 export type ConversionPreset = PresetOptions & {name:string}
 export type PresetShelf = {items:ConversionPreset[]; state:'ready'|'backup'|'damaged'; revision:string}
 export type PresetAction = 'create'|'replace'|'remove'|'recover'
+export type PageNumberInfo = {Version:string; Pages:number; Margin:number}
+export type PageNumberOptions = {First:number;Last:number;Start:number;FontSize:number;Position:'left'|'center'|'right'}
+export type PageNumberResult = ConvertResult & {Numbered:number;FileName:string}
 interface Bridge {
   ConversionPresets():Promise<PresetShelf>
   ChangeConversionPreset(action:PresetAction,revision:string,preset:ConversionPreset|{name:string}):Promise<PresetShelf>
+  PageNumberInfo(id:number):Promise<PageNumberInfo>
+  NumberPages(id:number,version:string,options:PageNumberOptions):Promise<PageNumberResult>
   LicenseStatus():Promise<LicenseStatus>
   ActivateLicense(code:string):Promise<LicenseStatus>
   ImportLicenseFile():Promise<LicenseStatus>
