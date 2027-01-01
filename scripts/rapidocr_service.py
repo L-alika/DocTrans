@@ -16,7 +16,7 @@ import json
 import sys
 import traceback
 
-from rapidocr_wrapper import check_models, detect_model_version, process_images
+from rapidocr_wrapper import check_models, detect_model_version, get_ocr_engine, process_images
 
 
 def write_response(response):
@@ -32,6 +32,7 @@ def handle_request(request):
             "id": request_id,
             "ok": True,
             "status": "ready",
+            "engine_initialized": True,
             "model_version": detect_model_version(),
         }
 
@@ -65,23 +66,30 @@ def handle_request(request):
     return result
 
 
-def main():
-    if not check_models():
-        write_response({
-            "ok": False,
-            "error": "RapidOCR 模型文件不完整",
-        })
-        return 2
-
-    # 先初始化一次，避免第一条 OCR 请求才触发大量 stderr 初始化日志。
+def initialize():
+    # A successful ping must mean the actual engine initialized. No source
+    # document or image is read.
     try:
-        process_images([])
-    except ZeroDivisionError:
-        pass
-    except Exception:
-        # 空数组初始化在部分版本可能不支持，真实请求里仍会初始化。
-        pass
+        if not check_models():
+            return {"ok": False, "error": "RapidOCR 模型文件不完整"}
+        engine = get_ocr_engine()
+        if engine is None:
+            return {"ok": False, "error": "RapidOCR 未取得已初始化的引擎"}
+        return {"ok": True, "status": "initialized", "engine_initialized": True, "model_version": detect_model_version()}
+    except SystemExit:
+        return {"ok": False, "error": "OCR 运行时或推理组件初始化失败"}
+    except Exception as exc:
+        return {"ok": False, "error": f"OCR 引擎初始化失败：{exc}"}
 
+
+def main():
+    initialized = initialize()
+    if "--check-runtime" in sys.argv[1:]:
+        write_response(initialized)
+        return 0 if initialized["ok"] else 2
+    if not initialized["ok"]:
+        write_response(initialized)
+        return 2
     print("[SERVICE] RapidOCR service ready", file=sys.stderr, flush=True)
 
     for line in sys.stdin:

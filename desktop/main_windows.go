@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"doctrans/desktop/internal/core"
+	"doctrans/desktop/internal/datadir"
 	"doctrans/desktop/internal/fixedwebview"
 	"embed"
 	"encoding/base64"
@@ -472,6 +473,11 @@ func (a *App) MigrateLegacy(sourceRoot string, dryRun bool) (core.MigrationRepor
 // Set to yes by the offline installer build; developer builds may use a system runtime.
 var requireFixedWebView2 = "no"
 
+// Keep the kernel lease rooted until the OS actually terminates this process.
+// OnBeforeClose marks tasks paused but background work may still be finishing
+// after the Wails event loop returns; do not close this handle early.
+var startupDataLease *datadir.Lease
+
 func showStartupError(message string) {
 	// There is no visible console in the distributed Windows GUI application.
 	text, err := syswindows.UTF16PtrFromString(message)
@@ -491,13 +497,13 @@ func main() {
 		showStartupError(err.Error())
 		os.Exit(1)
 	}
-	dir := os.Getenv("DOCTRANS_DATA_DIR")
-	if dir == "" {
-		dir = filepath.Join(filepath.Dir(exe), "DocTrans-Go-Data")
+	lease, err := datadir.Open(exe, os.Getenv("DOCTRANS_DATA_DIR"), os.Getenv("DOCTRANS_INSTALL_ID"))
+	if err != nil {
+		showStartupError("无法打开用户数据目录。\n" + err.Error())
+		os.Exit(1)
 	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		log.Fatal(err)
-	}
+	startupDataLease = lease
+	dir := startupDataLease.Dir()
 	assets, err := fs.Sub(bundle, "dist")
 	if err != nil {
 		log.Fatal(err)

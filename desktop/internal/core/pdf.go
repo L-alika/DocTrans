@@ -22,6 +22,8 @@ type Result struct {
 	Pages        int
 	Bytes        int64
 	Done, Failed int
+	Products     []BatchProduct `json:",omitempty"`
+	NoGain       bool           `json:",omitempty"`
 }
 
 func checkImage(path string) error {
@@ -228,27 +230,23 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 	for i, item := range entries {
 		step(fmt.Sprintf("校验结果 %d / %d", i+1, len(entries)))
 		path := filepath.Join(dir, item.Name())
-		verified, e := checkPDFFile(path)
+		product, e := verifiedBatchPDFProduct(path)
 		if e != nil {
 			return Result{}, fmt.Errorf("输出 PDF 无法完整核验，已停止：%w", e)
 		}
-		n := verified.PageCount
-		if n < 1 || (op == "split" && n != 1) {
+		if product.Pages < 1 || (op == "split" && product.Pages != 1) {
 			return Result{}, errors.New("输出文件无法通过页数校验")
 		}
-		info, e := item.Info()
-		if e != nil {
-			return Result{}, e
-		}
-		result.Pages += n
-		result.Bytes += info.Size()
+		result.Pages += product.Pages
+		result.Bytes += product.Bytes
+		result.Products = append(result.Products, product)
 	}
 	if result.Pages != expected {
 		return Result{}, errors.New("输出页数与输入不符")
 	}
 	if op == "optimize" {
 		if result.Bytes >= files[0].Size {
-			return Result{Message: "优化后文件没有变小，已保留原件，不生成副本"}, nil
+			return Result{Message: "优化后文件没有变小，已保留原件，不生成副本", NoGain: true}, nil
 		}
 		result.Message = fmt.Sprintf("已节省 %.1f%%", 100*float64(files[0].Size-result.Bytes)/float64(files[0].Size))
 	}

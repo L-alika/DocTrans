@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
@@ -33,7 +36,8 @@ var officeExts = map[string]bool{
 	".odp": true, ".rtf": true,
 }
 
-func libreOfficeCandidates() []string {
+func libreOfficeCandidates() []string { return libreOfficeCandidatesAt(exeDir()) }
+func libreOfficeCandidatesAt(base string) []string {
 	var out []string
 	if v := os.Getenv("DOCTRANS_LIBREOFFICE"); v != "" {
 		out = append(out, v)
@@ -41,7 +45,6 @@ func libreOfficeCandidates() []string {
 	if v := os.Getenv("LIBREOFFICE_PATH"); v != "" {
 		out = append(out, v)
 	}
-	base := exeDir()
 	out = append(out,
 		filepath.Join(base, "libreoffice", "program", "soffice.exe"),
 		filepath.Join(base, "libreoffice", "program", "soffice"),
@@ -58,40 +61,146 @@ func libreOfficeCandidates() []string {
 	return out
 }
 
-func findLibreOffice() (string, error) {
-	for _, c := range libreOfficeCandidates() {
-		if info, err := os.Stat(c); err == nil && !info.IsDir() {
-			return c, nil
+func findLibreOffice() (string, error) { return findLibreOfficeAt(exeDir()) }
+func findLibreOfficeAt(base string) (string, error) {
+	for _, c := range libreOfficeCandidatesAt(base) {
+		if _, err := os.Stat(c); err == nil {
+			if e := componentFileIssue(c, 1); e != nil {
+				return "", fmt.Errorf("LibreOffice 文件不可用：%s（%s）。%s", c, e, privateRepair)
+			}
+			return absoluteComponentPath(c), nil
 		}
 	}
 	for _, name := range []string{"soffice", "libreoffice"} {
 		if p, err := exec.LookPath(name); err == nil {
-			return p, nil
+			if e := componentFileIssue(p, 1); e != nil {
+				return "", fmt.Errorf("LibreOffice 文件不可用：%s。%s", e, privateRepair)
+			}
+			return absoluteComponentPath(p), nil
 		}
 	}
-	return "", errors.New("未找到 LibreOffice，Office 转换无法进行：请安装 LibreOffice（https://www.libreoffice.org/download/），或把便携版放在程序同目录的 libreoffice 文件夹，或设置环境变量 DOCTRANS_LIBREOFFICE 指向 soffice")
+	return "", errors.New("未找到 LibreOffice，Office 转换无法进行。" + privateRepair + "开发联调可核对 DOCTRANS_LIBREOFFICE 的已有便携组件路径。")
 }
 
-// OfficeStatus reports LibreOffice availability for the UI.
 type OfficeStatus struct {
 	Ready   bool
 	Version string
 	Message string
 }
+type officeInspection struct {
+	path, source, message string
+	details               []string
+	err                   error
+}
 
-func CheckOffice() OfficeStatus {
-	path, err := findLibreOffice()
-	if err != nil {
-		return OfficeStatus{Message: err.Error()}
+func inspectOffice(base string) officeInspection {
+	p, e := findLibreOfficeAt(base)
+	root := filepath.Join(base, "libreoffice")
+	private := privateComponent(base, root) && privateComponent(root, p)
+	r := officeInspection{path: p, err: e, source: sourceLabel(private)}
+	r.details = []string{"预期私有组件目录：" + filepath.Join(base, "libreoffice", "program")}
+	if e != nil {
+		r.source = "未找到可用组件"
+		r.message = e.Error()
+		return r
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	r.details = append(r.details, "实际选用："+p)
+	if strings.EqualFold(filepath.Base(p), "soffice.exe") {
+		console := filepath.Join(filepath.Dir(p), "soffice.com")
+		if _, err := os.Stat(console); err == nil {
+			r.details = append(r.details, "版本查询使用："+console)
+			r.source = sourceLabel(private && privateComponent(root, console))
+			if e := componentFileIssue(console, 1); e != nil {
+				r.err = versionProbeError(e.Error())
+				r.message = r.err.Error()
+				return r
+			}
+		}
+	}
+	r.message = "LibreOffice 可执行文件存在；尚未核实版本响应或转换能力"
+	for _, key := range []string{"DOCTRANS_LIBREOFFICE", "LIBREOFFICE_PATH"} {
+		if value := os.Getenv(key); value != "" && value != p {
+			r.details = append(r.details, "配置的路径未被选用："+value)
+		}
+	}
+	return r
+}
+
+var libreOfficeVersionLine = regexp.MustCompile(`(?i)^LibreOffice(Dev)?[ 	]+[0-9]+(\.[0-9]+){1,4}(\.?(alpha|beta|rc)[0-9]+)?([ 	].*)?$`)
+
+func probeOffice(ctx context.Context, path string, timeout time.Duration) (string, error) {
+	executable := path
+	// Windows' console launcher is the supported version-response path;
+	// use it if included, rather than accepting an empty GUI response.
+	if strings.EqualFold(filepath.Base(path), "soffice.exe") {
+		console := filepath.Join(filepath.Dir(path), "soffice.com")
+		if _, e := os.Stat(console); e == nil {
+			if fe := componentFileIssue(console, 1); fe != nil {
+				return "", versionProbeError("soffice.com：" + fe.Error())
+			}
+			executable = console
+		}
+	}
+	if e := componentFileIssue(executable, 1); e != nil {
+		return "", versionProbeError(e.Error())
+	}
+	profile, e := os.MkdirTemp("", "doctrans-office-check-")
+	if e != nil {
+		return "", versionProbeError("无法准备专用临时配置目录")
+	}
+	defer os.RemoveAll(profile)
+	profilePath := filepath.ToSlash(profile)
+	if runtime.GOOS == "windows" && !strings.HasPrefix(profilePath, "/") {
+		profilePath = "/" + profilePath
+	}
+	profileURL := (&url.URL{Scheme: "file", Path: profilePath}).String()
+	child, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "--version").Output()
-	version := strings.TrimSpace(string(out))
-	if err != nil || version == "" {
-		return OfficeStatus{Ready: true, Message: "LibreOffice 就绪（" + path + "）"}
+	cmd := exec.CommandContext(child, executable, "--headless", "--norestore", "--nologo", "-env:UserInstallation="+profileURL, "--version")
+	quietComponentProcess(cmd)
+	cmd.Dir = filepath.Dir(executable)
+	cmd.WaitDelay = 2 * time.Second
+	var stdout, stderr probeOutput
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if child.Err() != nil {
+		if ctx.Err() != nil {
+			return "", context.Canceled
+		}
+		return "", versionProbeError("执行超时")
 	}
-	return OfficeStatus{Ready: true, Version: version, Message: version + " 就绪"}
+	if err != nil {
+		msg := probeDetail(err.Error())
+		if detail := probeDetail(stderr.buf.String()); detail != "" {
+			msg += "；" + detail
+		}
+		return "", versionProbeError(msg)
+	}
+	if !stdout.truncated && utf8.Valid(stdout.buf.Bytes()) {
+		for _, line := range strings.Split(stdout.buf.String(), "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) <= 256 && libreOfficeVersionLine.MatchString(line) {
+				return line, nil
+			}
+		}
+	}
+	return "", versionProbeError("没有取得可信的 LibreOffice 版本响应")
+}
+func CheckOffice() OfficeStatus {
+	r := inspectOffice(exeDir())
+	if r.err != nil {
+		return OfficeStatus{Message: r.message}
+	}
+	v, e := probeOffice(context.Background(), r.path, officeVersionTimeout)
+	if e != nil {
+		return OfficeStatus{Message: e.Error()}
+	}
+	note := v + " 版本响应已核实（未执行文档转换）"
+	if r.source != "程序旁的私有组件" {
+		note += "；当前使用开发或系统回退"
+	}
+	return OfficeStatus{Ready: true, Version: v, Message: note}
 }
 
 // runLibreOffice converts one file with a private user profile so a
