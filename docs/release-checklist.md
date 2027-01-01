@@ -1,4 +1,6 @@
-# 发布清单（维护者）
+# 历史归档：Java/Electron 发布清单
+
+> **旧版历史流程，不是当前发版清单。** 下方 tag、GitHub Actions、Maven/Electron 打包和卸载验收步骤不能用于当前 Go 版，不要执行旧 CI/发布指令或覆盖安装。当前以 [Go 版发布流程](release-process.md) 和 [安装器发行阻断](../desktop/installer/README.md) 为准。源码合并或开发测试通过不表示可以发布。
 
 档通 DocTrans 的 Windows x64 安装包为 `DocTrans-Setup-<version>.exe`。构建方法见 [Windows 打包手册](windows-packaging.md)。
 

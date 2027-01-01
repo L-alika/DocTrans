@@ -1,4 +1,6 @@
-# DocTrans Windows 打包手册
+# 历史归档：DocTrans Java/Electron Windows 打包手册
+
+> **仅供历史查阅，下方步骤不适用于当前 Go/Wails 产品。** 本文包含旧 JAR、旧 Electron 打包脚本、旧 Setup 覆盖安装及旧数据处置命令；不要直接执行这些命令、覆盖原安装或触发发布。当前应使用 [Go 源码开发说明](../desktop/README.md)，正式离线安装仍由 [安装器硬锁](../desktop/installer/README.md) 阻断；现有数据必须独立备份，不能混用新旧数据目录。以下正文保留作历史记录。
 
 适用于 Windows x64 和 PowerShell 7。下面按项目位于 `D:\projects\DocTrans` 编写，换目录时只改路径。所有命令在本地运行，不会触发 GitHub Actions 或自动发布。
 
