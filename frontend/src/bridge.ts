@@ -1,3 +1,4 @@
+import type {ScanCompressionInfo,ScanCompressionResult,ScanCompressionProfile} from './scanCompression'
 import type {CompareReport,ComparePreview} from './pdfComparison'
 export const presets = ['quick','hd','archive'] as const
 export type Settings = { Dark:boolean; Mode:typeof presets[number] }
@@ -92,7 +93,16 @@ export type PageNumberOptions = {First:number;Last:number;Start:number;FontSize:
 export type PageNumberResult = ConvertResult & {Numbered:number;FileName:string}
 export type DuplexReview = {Token:string;Sources:[{Path:string;Pages:number},{Path:string;Pages:number}]}
 export type DuplexRequest = {Front:1|2;BackOrder:"same"|"reverse";ConfirmTail:boolean;Confirmed:boolean}
+export type TextReviewPage = {Version:string;Format:'PDF'|'OFD';Page:number;Pages:number;Status:'text'|'blank'|'no-text'|'unreadable';Message:string;Text:string;SignaturePresent:boolean}
+export type TextReviewResult = {Dir:string;FileName:string;Pages:number;TextPages:number;BlankPages:number;NoTextPages:number;Cancelled:boolean}
 interface Bridge {
+  InspectScanCompression(id:number,token:string):Promise<ScanCompressionInfo>
+  CompressScanPDF(id:number,version:string,quality:ScanCompressionProfile,token:string):Promise<ScanCompressionResult>
+  CancelScanCompression(token:string):Promise<boolean>
+  ReviewTextPage(id:number,page:number,version:string):Promise<TextReviewPage>
+  CopyTextReview(id:number,page:number,version:string):Promise<void>
+  ExportTextReview(id:number,page:number,version:string,token:string):Promise<TextReviewResult>
+  CancelTextReviewExport(token:string):Promise<boolean>
   InspectDuplex(id:number):Promise<DuplexReview>
   CloseDuplex(token:string):Promise<void>
   ExportDuplex(id:number,token:string,request:DuplexRequest):Promise<ConvertResult>

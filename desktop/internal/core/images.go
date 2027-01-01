@@ -24,12 +24,22 @@ func (q *Queue) StartImages(id int, version, format string, dpi, total int, pare
 	if (format != "png" && format != "jpeg") || (dpi != 96 && dpi != 150 && dpi != 300) || total < 1 {
 		return nil, errors.New("图片参数无效")
 	}
-	_, v, e := q.document(id)
+	data, v, e := q.document(id)
 	if e != nil {
 		return nil, e
 	}
 	if v != version {
 		return nil, errors.New("原件已变更，请重新预览")
+	}
+	// A raster image is a visible derivative, not an authenticated PDF.
+	// Keep the existing signed visual-copy policy but never export
+	// encrypted or unverified page streams.
+	ctx, e := checkPDFImageSource(data)
+	if e != nil {
+		return nil, e
+	}
+	if total > ctx.PageCount {
+		return nil, errors.New("导出页数超过原件页数")
 	}
 	dir, e := os.MkdirTemp(parent, "DocTrans-")
 	if e != nil {

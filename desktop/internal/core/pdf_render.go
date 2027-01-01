@@ -49,6 +49,10 @@ func visitPDFPages(file File, dpi int, preserveText bool, step func(string), can
 	if err != nil {
 		return err
 	}
+	verified, err := checkPDFRenderBytes(data)
+	if err != nil {
+		return err
+	}
 	instance, err := localPDFWorker()
 	if err != nil {
 		return err
@@ -59,6 +63,13 @@ func visitPDFPages(file File, dpi int, preserveText bool, step func(string), can
 		return fmt.Errorf("无法完整打开 PDF（可能已加密或损坏），原文件已保留：%w", err)
 	}
 	defer instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.Document})
+	security, err := instance.FPDF_GetSecurityHandlerRevision(&requests.FPDF_GetSecurityHandlerRevision{Document: d.Document})
+	if err != nil {
+		return err
+	}
+	if security.SecurityHandlerRevision != -1 {
+		return pdfEncrypted
+	}
 	sig, err := instance.FPDF_GetSignatureCount(&requests.FPDF_GetSignatureCount{Document: d.Document})
 	if err != nil {
 		return err
@@ -78,8 +89,8 @@ func visitPDFPages(file File, dpi int, preserveText bool, step func(string), can
 	if err != nil {
 		return err
 	}
-	if count.PageCount < 1 {
-		return errors.New("PDF 没有页面")
+	if count.PageCount < 1 || count.PageCount != verified.PageCount {
+		return errors.New("PDF 渲染页数与预检不一致，未生成结果")
 	}
 	var totalPixels float64
 	for i := 0; i < count.PageCount; i++ {
