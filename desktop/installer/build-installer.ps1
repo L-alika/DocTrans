@@ -11,6 +11,7 @@ param(
     [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 $ErrorActionPreference = 'Stop'
+if (-not $CheckOnly) { throw 'Release blocked pending Windows ownership, upgrade recovery and offline acceptance' }
 $installerDir = $PSScriptRoot
 $desktopDir = Split-Path $installerDir -Parent
 $repoDir = Split-Path $desktopDir -Parent

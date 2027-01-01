@@ -1,4 +1,5 @@
-﻿; DocTrans Go/Wails Windows x64. Use build-installer.ps1 (offline release inputs required).
+﻿!error "Release blocked pending Windows ownership, upgrade recovery and offline acceptance"
+; DocTrans Go/Wails Windows x64. Use build-installer.ps1 (offline release inputs required).
 Unicode true
 ManifestDPIAware true
 RequestExecutionLevel user

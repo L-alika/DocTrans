@@ -71,3 +71,36 @@ func TestResolve(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseOverridesAndIndirectEntries(t *testing.T) {
+	app := t.TempDir()
+	exe := filepath.Join(app, "DocTrans.exe")
+	for _, key := range []string{"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "synthetic")
+			if got, err := Resolve(exe, true); got != "" || err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("override not blocked: %q %v", got, err)
+			}
+		})
+	}
+	dir := filepath.Join(app, "webview2")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(app, filepath.Join(dir, "extra")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := Resolve(exe, false); err == nil || !strings.Contains(err.Error(), "链接") {
+		t.Fatalf("unexpected link result: %v", err)
+	}
+}
+
+func TestRejectPointer(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "resources.pak")
+	if err := os.WriteFile(p, []byte("version https://git-lfs.github.com/spec/v1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if regular(p) == nil {
+		t.Fatal("accepted a Git LFS pointer")
+	}
+}

@@ -1,0 +1,4 @@
+{
+  "approvedManifestSHA256": null,
+  "blocker": "PDFium 7309 WASM link inventory, conditional notices, redistribution review and clean offline Windows acceptance outstanding."
+}

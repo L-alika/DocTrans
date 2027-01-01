@@ -3,6 +3,7 @@
 package fixedwebview
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -19,6 +20,16 @@ func regular(path string) error {
 	}
 	if !s.Mode().IsRegular() || s.Size() == 0 {
 		return fmt.Errorf("%s：不是非空的普通文件", filepath.Base(path))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var head [64]byte
+	n, err := f.Read(head[:])
+	if err != nil || bytes.Contains(head[:n], []byte("git-lfs")) {
+		return errors.New("资源未完整解包")
 	}
 	return nil
 }
@@ -48,12 +59,34 @@ func Resolve(exe string, required bool) (string, error) {
 	failure := func(detail string) (string, error) {
 		return "", fmt.Errorf("无法使用随程序提供的离线界面组件：%s。\n位置：%s\n请用完整的档通安装包修复；不需要另装浏览器。", detail, dir)
 	}
+	if required {
+		for _, key := range []string{"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"} {
+			if os.Getenv(key) != "" {
+				return failure("外部设置 " + key + " 会改变离线界面配置，请联系管理员")
+			}
+		}
+		if err := checkPlatform(exe); err != nil {
+			return failure(err.Error())
+		}
+	}
 	st, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) && !required {
 		return "", nil
 	}
 	if err != nil || !st.IsDir() {
 		return failure("未找到 webview2 文件夹")
+	}
+	// Catch nested links too, even if another locale is valid.
+	if err := filepath.WalkDir(dir, func(name string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() && !entry.Type().IsRegular() {
+			return errors.New("不支持链接或特殊文件")
+		}
+		return nil
+	}); err != nil {
+		return failure("组件目录含链接、特殊文件或无法读取的项目")
 	}
 	for _, name := range []string{"msedgewebview2.exe", "msedge.dll", "icudtl.dat", "resources.pak"} {
 		p := filepath.Join(dir, name)

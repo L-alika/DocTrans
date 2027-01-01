@@ -6,6 +6,18 @@ const api = desktop!
 const note = ref(''), result = ref('')
 const tasks = ref<BatchTask[]>([])
 const expanded = ref('')
+const failedOnly = ref(false)
+function toggleFiles(id:string){
+  expanded.value=expanded.value===id?'':id
+  failedOnly.value=false
+  retryError.value=undefined
+}
+const expandedTask=computed(()=>tasks.value.find(t=>t.ID===expanded.value))
+const visibleFiles=computed(()=>{
+  // RetryBatchItem addresses the original task, even after filtering.
+  const rows=expandedTask.value?.Items.map((item,index)=>({item,index}))??[]
+  return failedOnly.value?rows.filter(row=>row.item.Status==='failed'):rows
+})
 const rules = ref<WatchRuleView[]>([])
 const history = ref<WatchHistory[]>([])
 const stats = ref<FulltextStats|null>(null)
@@ -24,14 +36,14 @@ async function control(id:string,action:string){
   try{await api.ControlBatchTask(id,action);note.value=''}catch(e){fail(e)}
   await loadTasks()
 }
+const retryError=ref<{id:string;index:number;message:string}>()
 async function retryItem(id:string,index:number){
-  try{await api.RetryBatchItem(id,index);note.value=''}catch(e){fail(e)}
+  retryError.value=undefined
+  try{await api.RetryBatchItem(id,index);note.value=''}
+  catch(e){retryError.value={id,index,message:String(e)}}
   await loadTasks()
 }
-const previewItem = computed(()=>{
-  const t=tasks.value.find(x=>x.ID===expanded.value)
-  return t?.Items.find(i=>i.Preview&&i.Preview.length)
-})
+const previewItem = computed(()=>visibleFiles.value.find(row=>row.item.Preview?.length)?.item)
 
 // ---- folder watching ----
 const watchOps = [
@@ -140,27 +152,33 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <p class="path">{{t.Message}}</p>
 <div class="row">
 <button v-if="t.Status==='running'||t.Status==='queued'" @click="control(t.ID,'pause')">暂停</button>
-<button v-if="['paused','queued','cancelled','failed'].includes(t.Status)" class="primary" @click="control(t.ID,'resume')">继续</button>
-<button v-if="t.Status!=='archived'&&t.Failed&&!['running','queued'].includes(t.Status)" @click="control(t.ID,'retry')">重试失败文件</button>
+<button v-if="['paused','cancelled'].includes(t.Status)||(t.Status==='failed'&&t.Pending>0)" class="primary" @click="control(t.ID,'resume')">继续</button>
+<button v-if="t.Status!=='archived'&&t.Failed&&!['running','queued'].includes(t.Status)" :class="{primary:t.Status==='failed'&&!t.Pending}" @click="control(t.ID,'retry')">{{t.Pending?'继续并重试失败文件':'重试失败文件'}}</button>
 <button v-if="['running','queued','paused'].includes(t.Status)" @click="control(t.ID,'cancel')">取消</button>
 <button v-if="!['running','queued','archived'].includes(t.Status)" @click="control(t.ID,'delete')">删除记录</button>
-<button @click="expanded=expanded===t.ID?'':t.ID">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
+<button @click="toggleFiles(t.ID)">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
 <span class="hint">{{t.OutputDir}}</span>
 </div>
 <template v-if="expanded===t.ID">
-<table class="grid"><thead><tr><th>文件</th><th>状态</th><th>尝试</th><th>产物 / 错误</th><th></th></tr></thead>
-<tbody><tr v-for="(item,i) in t.Items" :key="item.Path+i">
-<td :title="item.Path">{{item.Name}}</td><td>{{itemLabels[item.Status]}}</td><td>{{item.Attempts}}</td>
-<td class="path">{{item.Status==='failed'?item.Error:item.OutputPath}}</td>
-<td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" @click="retryItem(t.ID,i)">重试此文件</button></td>
+<div v-if="t.Failed||failedOnly" class="row">
+<button :aria-pressed="failedOnly" @click="failedOnly=!failedOnly">只看失败</button>
+<span role="status">{{failedOnly&&!visibleFiles.length?'当前没有失败文件':'显示 '+visibleFiles.length+' / '+t.Items.length+' 个文件'}}</span>
+</div>
+<table v-if="visibleFiles.length" class="grid files"><thead><tr><th>文件</th><th>状态</th><th>尝试</th><th>产物 / 错误</th><th>操作</th></tr></thead>
+<tbody><tr v-for="{item,index} in visibleFiles" :key="item.Path+index">
+<td :title="item.Path">{{item.Name}}<div v-if="item.Status==='failed'" class="hint">{{item.Path}}</div></td>
+<td>{{itemLabels[item.Status]}}</td><td>{{item.Attempts}} 次</td>
+<td class="path">{{item.Status==='failed'?item.Error:item.OutputPath}}
+<div v-if="retryError?.id===t.ID&&retryError.index===index&&!['done','running'].includes(item.Status)" role="alert">重试未提交：{{retryError.message}}</div></td>
+<td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" @click="retryItem(t.ID,index)">重试此文件</button></td>
 </tr></tbody></table>
 <template v-if="previewItem&&previewItem.Preview">
 <b>表格预览：{{previewItem.Name}}</b>
-<template v-for="sheet in previewItem.Preview" :key="sheet.Name">
+<div v-for="sheet in previewItem.Preview" :key="sheet.Name" class="preview-scroll" tabindex="0" role="region" :aria-label="'表格预览 '+sheet.Name">
 <table class="grid preview"><tbody>
 <tr v-for="(row,i) in sheet.Rows" :key="i"><td v-for="(cell,j) in row" :key="j">{{cell}}</td></tr>
 </tbody></table>
-</template>
+</div>
 </template>
 </template>
 </div>
@@ -219,7 +237,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <p class="hint">索引双层 PDF/OFD 的文字层（本机索引，不上传）。任务新产物会自动入索引；也可以手动索引当前批次或整个文件夹。多个词以空格分隔表示同时命中，引号表示短语。</p>
 <p class="hint" v-if="stats">已索引 {{stats.Docs}} 个文件、{{stats.Pages}} 页、约 {{stats.Chars}} 字</p>
 <div class="row">
-<input v-model="query" placeholder="输入关键词，如 保管期限" @keyup.enter="doSearch" style="min-width:260px">
+<input v-model="query" placeholder="输入关键词，如 保管期限" @keyup.enter="doSearch" style="width:260px">
 <button class="primary" @click="doSearch">检索</button>
 <button :disabled="!taskReady" @click="indexAction(()=>api.IndexBatch(props.taskId))">索引当前批次</button>
 <button @click="indexAction(()=>api.IndexFolder())">索引文件夹</button>
@@ -252,6 +270,23 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 .bar i{display:block;height:100%;background:var(--red);transition:width .3s}
 .grid{border-collapse:collapse;width:100%;margin:8px 0}
 .grid th,.grid td{border:1px solid var(--border,#ccc);padding:4px 6px;text-align:left;font-weight:normal}
+.preview-scroll{overflow-x:auto}
+.opts label,.panel input,.panel select{max-width:100%;min-width:0}
+.card button{padding:4px 10px;min-height:34px;border-radius:8px}
+.card button[aria-pressed=true]{color:var(--red);background:var(--tint);border-color:var(--red)}
+.files td{user-select:text}
+.files .hint,.card .row [role=status]{margin:0;color:var(--muted)}
+.files [role=alert]{color:var(--red)}
+.files th,.files button{white-space:nowrap}
+.files th:first-child{width:32%}
+@media(max-width:680px){
+  .files,.files tbody{display:block}
+  .files thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .files tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;border-top:1px solid var(--edge);padding:10px 0}
+  .files td{border:0;padding:0;min-width:0}
+  .files td:first-child,.files td.path{flex-basis:100%}
+  .files td:empty{display:none}
+}
 .preview td{white-space:nowrap}
 .issues{max-height:24vh;overflow:auto;margin:8px 0;padding-left:18px;color:var(--muted)}
 .result{padding:10px;background:var(--tint);border-radius:10px;user-select:text;color:var(--ink)}

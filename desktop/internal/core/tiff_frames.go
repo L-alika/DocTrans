@@ -61,6 +61,28 @@ func tiffPageOffsets(data []byte) (binary.ByteOrder, []uint32, error) {
 	return bo, res, nil
 }
 
+// The caller passes an IFD already bounds-checked by tiffPageOffsets.
+// Orientation is an inline SHORT local to each page, even within one scan.
+func tiffOrientation(data []byte, bo binary.ByteOrder, offset uint32) (int, error) {
+	ifd := data[offset:]
+	orientation := 0
+	for i := 0; i < int(bo.Uint16(ifd)); i++ {
+		entry := ifd[2+i*12:]
+		if bo.Uint16(entry) != 274 {
+			continue
+		}
+		value := int(bo.Uint16(entry[8:]))
+		if orientation != 0 || bo.Uint16(entry[2:]) != 3 || bo.Uint32(entry[4:]) != 1 || value < 1 || value > 8 {
+			return 0, errors.New("TIFF 方向标记无效或重复，无法确认页面朝向，未转换")
+		}
+		orientation = value
+	}
+	if orientation == 0 {
+		return 1, nil
+	}
+	return orientation, nil
+}
+
 type frameData struct {
 	data []byte
 	head [4]byte
@@ -88,6 +110,10 @@ func visitFrames(data []byte, fn func(image.Image) error) (int, error) {
 	}
 	var total int64
 	for i, offset := range offsets {
+		orientation, e := tiffOrientation(data, bo, offset)
+		if e != nil {
+			return 0, fmt.Errorf("第 %d 页：%w", i+1, e)
+		}
 		f := frameData{data: data}
 		bo.PutUint32(f.head[:], offset)
 		reader := func() *io.SectionReader { return io.NewSectionReader(f, 0, int64(len(data))) }
@@ -107,7 +133,7 @@ func visitFrames(data []byte, fn func(image.Image) error) (int, error) {
 		if e != nil {
 			return 0, fmt.Errorf("TIFF 第 %d 页无法解码：%w", i+1, e)
 		}
-		if e = fn(img); e != nil {
+		if e = fn(applyOrientation(img, orientation)); e != nil {
 			return 0, e
 		}
 	}

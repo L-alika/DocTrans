@@ -69,15 +69,22 @@ func decodeImage(data []byte) (image.Image, string, error) {
 		img, err := bmp.Decode(bytes.NewReader(data))
 		return img, "bmp", err
 	case bytes.HasPrefix(data, []byte("II*\x00")), bytes.HasPrefix(data, []byte("MM\x00*")):
-		_, frames, err := tiffPageOffsets(data)
+		bo, frames, err := tiffPageOffsets(data)
 		if err != nil {
 			return nil, "", err
 		}
 		if len(frames) != 1 {
 			return nil, "", errors.New("多页 TIFF 不能按单张图片读取，原文件已保留")
 		}
+		orientation, err := tiffOrientation(data, bo, frames[0])
+		if err != nil {
+			return nil, "", err
+		}
 		img, err := tiff.Decode(bytes.NewReader(data))
-		return img, "tiff", err
+		if err != nil {
+			return nil, "", err
+		}
+		return applyOrientation(img, orientation), "tiff", nil
 	}
 	return nil, "", errors.New("不支持的图片格式（支持 JPG、PNG、BMP、TIFF）")
 }
@@ -138,7 +145,26 @@ func toNRGBA(src image.Image) *image.NRGBA {
 	return dst
 }
 
-// applyOrientation normalizes EXIF orientation so later steps and the
+// JPEG has no alpha channel. Composite the private working image onto
+// white paper before resizing or OCR, so hidden RGB cannot darken the page.
+func onWhite(img *image.NRGBA) *image.NRGBA {
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		row := img.Pix[y*img.Stride:][:img.Bounds().Dx()*4]
+		for i := 0; i < len(row); i += 4 {
+			a := int(row[i+3])
+			if a == 255 {
+				continue
+			}
+			for k := i; k < i+3; k++ {
+				row[k] = uint8((int(row[k])*a + 255*(255-a) + 127) / 255)
+			}
+			row[i+3] = 255
+		}
+	}
+	return img
+}
+
+// applyOrientation normalizes EXIF/TIFF orientation so later steps and the
 // re-encoded output are upright without relying on viewer support.
 func applyOrientation(src image.Image, orientation int) image.Image {
 	if orientation <= 1 {
@@ -413,7 +439,6 @@ func processOne(file File, opts ImageOptions) ([]byte, string, error) {
 	if opts.Gray {
 		work = grayscale(work)
 	}
-	work = resize(work, opts)
 	format := opts.Format
 	if format == "keep" {
 		format = kind
@@ -421,7 +446,10 @@ func processOne(file File, opts ImageOptions) ([]byte, string, error) {
 			format = "png"
 		}
 	}
-	return encodeImage(work, format, opts)
+	if format == "jpeg" {
+		onWhite(work)
+	}
+	return encodeImage(resize(work, opts), format, opts)
 }
 
 // ProcessImages runs one batch into a fresh folder under parent.
