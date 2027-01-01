@@ -1,0 +1,433 @@
+{
+  "engineRevision": "7309",
+  "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c",
+  "wasmSHA256": "8238cc928fcf638751f409cce2417ba33a265e8462e9502bb9d29ef4a01c5eaf",
+  "wasmGitBlob": "4bd518b6964540000483ec39cc5b3ec348aa8c13",
+  "wrapperCommit": "d83a328ef364a9a2ad01ffc0eeea4fa3ef45ca04",
+  "records": [
+    {
+      "id": "pdfium",
+      "scope": "engine",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/LICENSE",
+      "sha256": "1fe9dea718fbd75cf149adaf4d8a22a4335604d964ddb76d1b45383dec8668c9"
+    },
+    {
+      "id": "abseil",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp/+/0c63301c7ef3012c448edf67dba246465c9b2443/LICENSE",
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+    },
+    {
+      "id": "agg23",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/agg23/copying",
+      "sha256": "0e16f9c2285583269242e94c6f502de0c9910dfcbbc7b386e236cdf29ecd4333"
+    },
+    {
+      "id": "bigint",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/bigint/LICENSE",
+      "sha256": "32759d1397d8f7b9e15ece146e4038b22b90e93b4935b5a840bcef4d2ba5ea55"
+    },
+    {
+      "id": "fast_float",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/external/github.com/fastfloat/fast_float/+/cb1d42aaa1e14b09e1452cfdef373d051b8c02a4/LICENSE-MIT",
+      "sha256": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6"
+    },
+    {
+      "id": "fp16",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/fp16/LICENSE",
+      "sha256": "c91377adafa2f498211a4fe017788e20c38892124673860f068f2919c289193d"
+    },
+    {
+      "id": "fp16-deps",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/external/github.com/Maratyszcza/FP16/+/581ac1c79dd9d9f6f4e8b2934e7a55c7becf0799/LICENSE",
+      "sha256": "17e4f539024be2749ee729d1e2f01d24cef12ece8c9bf18e91a4349be29c80bf"
+    },
+    {
+      "id": "freetype",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/freetype/FTL.TXT",
+      "sha256": "f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8"
+    },
+    {
+      "id": "lcms",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/lcms/LICENSE",
+      "sha256": "6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31"
+    },
+    {
+      "id": "libjpeg_turbo",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo/+/e14cbfaa85529d47f9f55b0f104a579c1061f9ad/LICENSE.md",
+      "sha256": "96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430"
+    },
+    {
+      "id": "ijg",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo/+/e14cbfaa85529d47f9f55b0f104a579c1061f9ad/README.ijg",
+      "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+    },
+    {
+      "id": "libopenjpeg",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libopenjpeg/LICENSE",
+      "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6"
+    },
+    {
+      "id": "llvm-libc",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc/+/f37e727ed139b8d8e7df1daf77e425ebf9776cb6/LICENSE.TXT",
+      "sha256": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+    },
+    {
+      "id": "zlib",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+/4028ebf8710ee39d2286cb0f847f9b95c59f84d8/LICENSE",
+      "sha256": "e1cfcc55c325b3f78cf55df9664abaa066e2271dffe8213347d9fccdfbac8f2c"
+    },
+    {
+      "id": "emscripten",
+      "scope": "candidate",
+      "source": "https://raw.githubusercontent.com/emscripten-core/emscripten/d3432e7a2a6585331c94b041973fb16c9f332ce4/LICENSE",
+      "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+    },
+    {
+      "id": "musl",
+      "scope": "candidate",
+      "source": "https://raw.githubusercontent.com/emscripten-core/emscripten/d3432e7a2a6585331c94b041973fb16c9f332ce4/system/lib/libc/musl/COPYRIGHT",
+      "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+    },
+    {
+      "id": "libcxx",
+      "scope": "candidate",
+      "source": "https://raw.githubusercontent.com/emscripten-core/emscripten/d3432e7a2a6585331c94b041973fb16c9f332ce4/system/lib/libcxx/LICENSE.TXT",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    {
+      "id": "libcxxabi",
+      "scope": "candidate",
+      "source": "https://raw.githubusercontent.com/emscripten-core/emscripten/d3432e7a2a6585331c94b041973fb16c9f332ce4/system/lib/libcxxabi/LICENSE.TXT",
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    {
+      "id": "compiler-rt",
+      "scope": "candidate",
+      "source": "https://raw.githubusercontent.com/emscripten-core/emscripten/d3432e7a2a6585331c94b041973fb16c9f332ce4/system/lib/compiler-rt/LICENSE.TXT",
+      "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+    },
+    {
+      "id": "catapult",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/catapult/+/a03b70978cc52840b549947f0fb165f03764c700/LICENSE",
+      "sha256": "f0df289ba9d03d857ad1c2f5918861376b1510b71588ffc60eff5c7a7bfedb09"
+    },
+    {
+      "id": "cpu_features",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/google/cpu_features/+/936b9ab5515dead115606559502e3864958f7f6e/LICENSE",
+      "sha256": "af272c1b4dd08dd61d43e001d3134119d03ca7a2b057a64f7355fdf27fbea3dd"
+    },
+    {
+      "id": "dragonbox-boost",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/jk-jeon/dragonbox/+/6c7c925b571d54486b9ffae8d9d18a822801cbda/LICENSE-Boost",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+      "id": "dragonbox-llvm",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/jk-jeon/dragonbox/+/6c7c925b571d54486b9ffae8d9d18a822801cbda/LICENSE-Apache2-LLVM",
+      "sha256": "9e45e856bedccee9f67254082ca11851d954de2fed7448c4bed19ad9aab99a91"
+    },
+    {
+      "id": "highway",
+      "scope": "conditional",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/highway/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "id": "icu",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/chromium/deps/icu/+/a67fc91f78253e8bc055275d785b634faf27c608/LICENSE",
+      "sha256": "17510cf7a58b4879b887ec05a45d72cf1b73544dd9ec7e72f20110ed104229ee"
+    },
+    {
+      "id": "inspector_protocol",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/v8/v8/+/9bfa30b427e5cbcc9121f2a4d2d7febb0c6af2d5/third_party/inspector_protocol/LICENSE",
+      "sha256": "450ebb9e9e50c2809d9ca581931fc8946d8d5aa0c8c35aae9ac471342fe4a88e"
+    },
+    {
+      "id": "libpng",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/libpng/+/cb7e5155c4a1c086992b05ec68f55d7211fc93f7/LICENSE",
+      "sha256": "bf5e22b9dce8464064ae17a48ea1133c3369ac9e1d80ef9e320e5219aa14ea9b"
+    },
+    {
+      "id": "libtiff",
+      "scope": "conditional",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libtiff/LICENSE.md",
+      "sha256": "0780558a8bfba0af1160ec1ff11ade4f41c0d7deafd6ecfc796b492a788e380d"
+    },
+    {
+      "id": "libunwind",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libunwind/+/634c609746c6ce2d731a4e6f6285135bd84bd3a3/LICENSE.TXT",
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+    },
+    {
+      "id": "simdutf",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/simdutf/+/a1046f20f7099b4f7dd72d7127bb4dc05252ec5c/LICENSE",
+      "sha256": "fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f"
+    },
+    {
+      "id": "v8",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/v8/v8/+/9bfa30b427e5cbcc9121f2a4d2d7febb0c6af2d5/LICENSE.v8",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    {
+      "id": "fdlibm",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/v8/v8/+/9bfa30b427e5cbcc9121f2a4d2d7febb0c6af2d5/LICENSE.fdlibm",
+      "sha256": "e7115e18444dae09d17f361ddc365fb1d342640fe500796209c63f7c80dfae10"
+    },
+    {
+      "id": "strongtalk",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/v8/v8/+/9bfa30b427e5cbcc9121f2a4d2d7febb0c6af2d5/LICENSE.strongtalk",
+      "sha256": "6a585a9f466654abc8fc0829d56b1bc987e3a073d31faa03bba37d33640a23cd"
+    },
+    {
+      "id": "skia",
+      "scope": "conditional",
+      "source": "https://skia.googlesource.com/skia/+/34a40032ff0a8301a952ab5ba3fbe28c294f5f7a/LICENSE",
+      "sha256": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd"
+    },
+    {
+      "id": "chromium-libcxx",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx/+/a01c02c9d4acbdae3b7e8a2f3ee58579a9c29f96/LICENSE.TXT",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    {
+      "id": "chromium-libcxxabi",
+      "scope": "conditional",
+      "source": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxxabi/+/4a1b4864252ea043cb995be635c52a0888131308/LICENSE.TXT",
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    {
+      "id": "NotoSansCJK",
+      "scope": "conditional",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/NotoSansCJK/LICENSE",
+      "sha256": "d6639d6624144ef0611b03172e085251c29d4c929b3c11e891e72db6a5b5c2e1"
+    },
+    {
+      "id": "pymock",
+      "scope": "conditional",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/pymock/LICENSE.txt",
+      "sha256": "c5b14f5a3814d2e57b9bb9520dcf57a2c3817b65c4f989e5c82e332c82af1038"
+    },
+    {
+      "id": "agg23-header",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/agg23/agg_array.h",
+      "sha256": "c5663042e0adaa89a68897599f93350e606bd51cfdf5be15d8825d15aeb964eb",
+      "sourceSHA256": "05f7077b756f2c4f515245566bf84c1215552e633848fe3c4de3535a9c1d07f2",
+      "firstLines": 15
+    },
+    {
+      "id": "lcms-header",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/lcms/include/lcms2.h",
+      "sha256": "5132b7530ae5acab7058634da86470d3d38bb01d70c2b67ba10c96bc62ced1af",
+      "sourceSHA256": "0540ed2d789a787430f09c4cccb644295563049b3042307d3336eab7e3d4be3c",
+      "firstLines": 27
+    },
+    {
+      "id": "libopenjpeg-header",
+      "scope": "candidate",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libopenjpeg/openjpeg.c",
+      "sha256": "c5ab0890a737c2dfa7ba675036554f6d17741d98629b0c2a145354d00617e6b2",
+      "sourceSHA256": "688b555f028531033d7cdc500dffe981cd0c826fc07833b1980a64bbde175250",
+      "firstLines": 32
+    },
+    {
+      "id": "libtiff-header",
+      "scope": "conditional",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libtiff/t4.h",
+      "sha256": "91a66ab36f6b9dd3db1b0984f5e17c4c8fc079d79ec7ac13e38e4f25997b440a",
+      "sourceSHA256": "68fea8b3e6ac6f9c02395de1ac7759686d82c773024caa9c112784dfa967cae5",
+      "firstLines": 23
+    },
+    {
+      "id": "zlib-header",
+      "scope": "candidate",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+/4028ebf8710ee39d2286cb0f847f9b95c59f84d8/zlib.h",
+      "sha256": "02421fcfbfb1d656ef0b6ff4cd3c39f2946f08c3219fa42db482add7ce1f53ea",
+      "sourceSHA256": "71e0dcf4cacb6b1674550a3d9407344746d27cdce739e6e25189d0b620b005ed",
+      "firstLines": 29
+    },
+    {
+      "id": "DEPS",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/DEPS",
+      "sha256": "bd477c439cd2a3fe72cb3e5cfb1f77c0b78696514e27ccfc648317da96ec7fae"
+    },
+    {
+      "id": "build",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/BUILD.gn",
+      "sha256": "6fcbcbb5745b40cccf4d084ba540815a0171398dce8c99d7bc19808003e7f3ee"
+    },
+    {
+      "id": "NotoSansCJK-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/NotoSansCJK/README.pdfium",
+      "sha256": "079a6f88e16ae79cc1c11a85112506a96b8b4c2af45be122b642b904401859d3"
+    },
+    {
+      "id": "abseil-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp/+/0c63301c7ef3012c448edf67dba246465c9b2443/README.chromium",
+      "sha256": "e74188240527d4cc368e261a255a9cb690f98ab7c24e32c43f6db8aa707649fb"
+    },
+    {
+      "id": "agg23-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/agg23/README.pdfium",
+      "sha256": "5e3d8d3b92fdd71271a236db1948a9a59fcd1ea74ab7d4395157e8002423b1b4"
+    },
+    {
+      "id": "cpu_features-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/cpu_features/README.pdfium",
+      "sha256": "3b4f7e01e25181a32ba63ae107e2a6405a13f9d5f02f48389e453adbf835f22d"
+    },
+    {
+      "id": "dragonbox-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/dragonbox/README.pdfium",
+      "sha256": "be1ef5ce839d721d6629cbe867dde3143542220399618a9a77149937e0476e93"
+    },
+    {
+      "id": "fast_float-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/fast_float/README.pdfium",
+      "sha256": "75547b8bbc94cf897b9e63a050ab531de39c29e0b0e86203ca58d06979dfe29a"
+    },
+    {
+      "id": "fp16-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/fp16/README.pdfium",
+      "sha256": "fb525f3a1fb1ad79596cd4f4aa6275316f4a776adc4b80a93650315abf8ced44"
+    },
+    {
+      "id": "freetype-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/freetype/README.pdfium",
+      "sha256": "a7a4f5e3528d2d629d861f34b019fbcb275cd0b9433cf97d56d361a9579b5fb8"
+    },
+    {
+      "id": "googletest-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/googletest/README.pdfium",
+      "sha256": "cb69cd8321fc281702635258371643c0cfd0c8701adb3338179e54f4a9724a66"
+    },
+    {
+      "id": "highway-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/highway/README.pdfium",
+      "sha256": "1dab0d0c5119cea0c4caf00cc2301c5b4a2e502cb0703841176dc0434c18979a"
+    },
+    {
+      "id": "icu-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/deps/icu/+/a67fc91f78253e8bc055275d785b634faf27c608/README.chromium",
+      "sha256": "df6adc46edeeaafdc98f8658f66938c664ce9ea0771a838dac58e5362462324e"
+    },
+    {
+      "id": "jpeg_turbo-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo/+/e14cbfaa85529d47f9f55b0f104a579c1061f9ad/README.chromium",
+      "sha256": "7c064a8163041cef3d41727794c4deb97bd23354f065b471b9634405c494ff27"
+    },
+    {
+      "id": "lcms-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/lcms/README.pdfium",
+      "sha256": "bf239c29404f55a1934b5ad66d16ef54f2f92e3144ff8cd36754ac78df6614c3"
+    },
+    {
+      "id": "libopenjpeg-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libopenjpeg/README.pdfium",
+      "sha256": "9f91e52ccfac914c33613bbc915c5089c5844bd985f8ef2f0e94b1ed1ba26a70"
+    },
+    {
+      "id": "libpng-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/libpng/+/cb7e5155c4a1c086992b05ec68f55d7211fc93f7/README.chromium",
+      "sha256": "96a4f743a47f7eb6ec5f6aae079ba40874ab001486d82093a05e526f1100c6ff"
+    },
+    {
+      "id": "libtiff-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/libtiff/README.pdfium",
+      "sha256": "16a3f9d37a82703f3adda801a80f8b48f0b2f514f38a237c41530f0a49671ace"
+    },
+    {
+      "id": "pymock-metadata",
+      "scope": "evidence",
+      "source": "https://pdfium.googlesource.com/pdfium/+/0db284a42a94da8579c1491ee9756ea66dfbf75c/third_party/pymock/README.chromium",
+      "sha256": "576e523808d9b2a60313dd72a46d701ee24da45c8dc5282ffe7322ec7668a311"
+    },
+    {
+      "id": "simdutf-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/simdutf/+/a1046f20f7099b4f7dd72d7127bb4dc05252ec5c/README.chromium",
+      "sha256": "5fa3ac27202b493de7fc759bb57f0aeed6ebf5fdd7201c2892d7be4726269b76"
+    },
+    {
+      "id": "skia-src-metadata",
+      "scope": "evidence",
+      "source": "https://skia.googlesource.com/skia/+/34a40032ff0a8301a952ab5ba3fbe28c294f5f7a/README.chromium",
+      "sha256": "416631a62f846b9b241867296b57fe20d63494a1450d04f728df27308eb00b02"
+    },
+    {
+      "id": "zlib-src-metadata",
+      "scope": "evidence",
+      "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+/4028ebf8710ee39d2286cb0f847f9b95c59f84d8/README.chromium",
+      "sha256": "3bf55fea0d3ace1f22ef1c94e78ac8aef1c69cd397a209949bf65cadb667525b"
+    },
+    {
+      "id": "recipe-05-configure.sh",
+      "scope": "evidence",
+      "source": "https://raw.githubusercontent.com/jerbob92/pdfium-binaries/f0ad51f7700062dc75654e3173f2ba7f8d1d9e8f/steps/05-configure.sh",
+      "sha256": "3e5a96cac09fb965257e853dabcba5c2dac9047734a7343fb897e24908d090ca"
+    },
+    {
+      "id": "recipe-06-build.sh",
+      "scope": "evidence",
+      "source": "https://raw.githubusercontent.com/jerbob92/pdfium-binaries/f0ad51f7700062dc75654e3173f2ba7f8d1d9e8f/steps/06-build.sh",
+      "sha256": "712eb0201b89503a1debf1be204fa2b41011b6106ced20d41257f437f6d65395"
+    },
+    {
+      "id": "recipe-08-licenses.sh",
+      "scope": "evidence",
+      "source": "https://raw.githubusercontent.com/jerbob92/pdfium-binaries/f0ad51f7700062dc75654e3173f2ba7f8d1d9e8f/steps/08-licenses.sh",
+      "sha256": "cd6b7443bfdb62b9584fbb2f41a03f910200e285eb592ec887bbcb6d027d4e23"
+    },
+    {
+      "id": "recipe-LICENSE",
+      "scope": "evidence",
+      "source": "https://raw.githubusercontent.com/jerbob92/pdfium-binaries/f0ad51f7700062dc75654e3173f2ba7f8d1d9e8f/LICENSE",
+      "sha256": "493abc10084b58f97dce3fac1654624e1a25788f17180fe8925786c266cd2416"
+    }
+  ]
+}

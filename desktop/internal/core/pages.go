@@ -88,6 +88,9 @@ func (q *Queue) Export(id int, version string, edits []Edit, parent string) (res
 	if e != nil {
 		return Result{}, e
 	}
+	if e = checkPDFRewrite(ctx); e != nil {
+		return Result{}, e
+	}
 	if len(edits) == 0 || len(edits) > ctx.PageCount {
 		return Result{}, errors.New("请选择有效页面")
 	}

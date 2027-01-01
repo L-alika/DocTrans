@@ -472,7 +472,7 @@ func ocrRasterFrame(engine OcrEngine, img image.Image, opts OcrOptions, tmpDir s
 	if b.Dx() <= 0 || b.Dy() <= 0 || int64(b.Dx())*int64(b.Dy()) > 80000000 {
 		return nil, errors.New("单张图片超过 8000 万像素或尺寸无效")
 	}
-	final, items, err := recognizePage(engine, toNRGBA(img), tmpDir, opts.Deskew)
+	final, items, err := recognizePage(engine, onWhite(toNRGBA(img)), tmpDir, opts.Deskew)
 	if err != nil {
 		return nil, err
 	}

@@ -66,3 +66,11 @@ test('ships the project notice and reports invalid install destinations before c
     assert.match(builder,/Copy-Item -LiteralPath \(Join-Path \$repoDir 'LICENSE'\).*'LICENSE\.txt'/);
     assert.match(nsi,/VIAddVersionKey "LegalCopyright" "Copyright \(c\) 2018 Alika"/);
 });
+
+test('blocked Windows build stops before staging and NSIS stops before any includes',()=>{
+    const ps=fs.readFileSync(path.join(__dirname,'../desktop/installer/build-installer.ps1'),'utf8');
+    const block="if (-not $CheckOnly) { throw 'Release blocked";
+    assert.ok(ps.indexOf(block)>0 && ps.indexOf(block)<ps.indexOf('& node'));
+    assert.ok(nsi.startsWith('\uFEFF!error "Release blocked'));
+    assert.equal(require('../desktop/installer/release-lock.json').approvedManifestSHA256,null);
+});

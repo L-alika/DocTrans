@@ -4,12 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
 func init() { api.DisableConfigDir() }
@@ -35,6 +38,97 @@ func checkImage(path string) error {
 		return errors.New("单张图片超过 8000 万像素或尺寸无效")
 	}
 	return nil
+}
+
+// Rewriting a PDF changes its signed byte ranges. Inspect parsed objects
+// rather than searching streams for strings that can occur in visible text.
+// SigFlags is optional, and certification signatures may use catalog Perms.
+func checkPDFRewrite(ctx *model.Context) error {
+	protected := errors.New("PDF 含签名、签名域或仅允许追加修改。为避免破坏签名，已停止并保留原件")
+	if ctx.SignatureExist || ctx.AppendOnly {
+		return protected
+	}
+	if obj, ok := ctx.RootDict.Find("Perms"); ok {
+		perms, err := ctx.DereferenceDict(obj)
+		if err != nil {
+			return err
+		}
+		for _, key := range []string{"DocMDP", "UR", "UR3"} {
+			if _, present := perms.Find(key); present {
+				return protected
+			}
+		}
+	}
+	for _, entry := range ctx.Table {
+		if entry == nil || entry.Free {
+			continue
+		}
+		d, ok := entry.Object.(types.Dict)
+		if !ok {
+			continue
+		}
+		if _, ok := d.Find("ByteRange"); ok {
+			if _, ok := d.Find("Contents"); ok {
+				return protected
+			}
+		}
+		for _, key := range []string{"FT", "Type"} {
+			obj, ok := d.Find(key)
+			if !ok {
+				continue
+			}
+			value, err := ctx.Dereference(obj)
+			if err != nil {
+				return err
+			}
+			if name, ok := value.(types.Name); ok && (name == "Sig" || name == "DocTimeStamp") {
+				return protected
+			}
+		}
+	}
+	return nil
+}
+
+// pdfcpu's file APIs reopen inputs after preflight. Give them exactly the
+// bytes we inspected, even if another program replaces the original. Keep
+// the basename for split filenames and merge bookmarks, isolating duplicates.
+func checkedPDFCopy(path string, file File) (int, error) {
+	src, _, err := openWatchFile(file.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return 0, err
+	}
+	// Only clean up a path we created. On success the caller owns the copy.
+	keep := false
+	defer func() {
+		if !keep {
+			os.Remove(path)
+		}
+	}()
+	n, err := io.Copy(dst, io.LimitReader(src, file.Size+1))
+	closeErr := dst.Close()
+	if err != nil {
+		return 0, err
+	}
+	if closeErr != nil {
+		return 0, closeErr
+	}
+	if n != file.Size {
+		return 0, errors.New("文件已变动，请重新扫描")
+	}
+	ctx, err := api.ReadContextFile(path)
+	if err != nil {
+		return 0, err
+	}
+	if err = checkPDFRewrite(ctx); err != nil {
+		return 0, err
+	}
+	keep = true
+	return ctx.PageCount, nil
 }
 
 // Convert uses a private output directory. Never pass a source path as the destination.
@@ -83,10 +177,18 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 			if ext != ".pdf" {
 				return Result{}, errors.New("此操作仅支持 PDF，请单独添加 PDF")
 			}
-			n, e := api.PageCountFile(f.Path)
+			tmp, e := os.MkdirTemp("", "DocTrans-pdf-")
 			if e != nil {
-				return Result{}, fmt.Errorf("无法读取 %s：%w", filepath.Base(f.Path), e)
+				return Result{}, e
 			}
+			defer os.Remove(tmp)
+			path := filepath.Join(tmp, filepath.Base(f.Path))
+			n, e := checkedPDFCopy(path, f)
+			if e != nil {
+				return Result{}, fmt.Errorf("%s：%w", filepath.Base(f.Path), e)
+			}
+			defer os.Remove(path)
+			paths[i] = path
 			expected += n
 		}
 	}

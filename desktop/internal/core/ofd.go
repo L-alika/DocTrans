@@ -587,8 +587,7 @@ func dpiOrDefault(dpi int) int {
 	return dpi
 }
 
-// ofdImagePages decodes one image file into a single OFD page,
-// OCRing it first in double-layer mode.
+// ofdImagePages decodes every image frame in order and optionally OCRs it.
 func ofdImagePages(engine OcrEngine, file File, opts OfdOptions, tmpDir string) ([]ofdPage, error) {
 	data, err := readChecked(file)
 	if err != nil {
@@ -614,7 +613,7 @@ func ofdRasterFrame(engine OcrEngine, img image.Image, opts OfdOptions, tmpDir s
 	if b.Dx() <= 0 || b.Dy() <= 0 || int64(b.Dx())*int64(b.Dy()) > 80000000 {
 		return nil, errors.New("单张图片超过 8000 万像素或尺寸无效")
 	}
-	final := toNRGBA(img)
+	final := onWhite(toNRGBA(img))
 	var items []OcrItem
 	if opts.Mode == "double" {
 		final, items, err = recognizePage(engine, final, tmpDir, opts.Deskew)

@@ -294,6 +294,58 @@ async function main(){
         assert.ok(await checkboxes.count()>=2)
         assert.ok(await checkboxes.evaluateAll(items=>items.every(i=>getComputedStyle(i).position==='static')))
       })
+      await step('task recovery keeps source indices and contains wide previews',async()=>{
+        await fresh()
+        await page.evaluate(()=>{
+          const Items=Array.from({length:105},(_,i)=>({
+            Name:'同名.pdf',Path:'R:/fixture/'+i+'/同名.pdf',Attempts:1,
+            Status:[13,101].includes(i)?'failed':'done',Error:'格式错误'+'X'.repeat(120),
+            OutputPath:'R:/result/'+i+'.xlsx',
+            Preview:i===0?[{Name:'sheet',Rows:[Array(32).fill('长列标题123456')]}]:null
+          }))
+          const S=window.fixture
+          S.receipts=[{ID:'batch',Source:'manual',Name:'合成任务',Status:'failed',Items,Done:103,Failed:2,Pending:0,Running:0}]
+          S.retries=[]
+          window.go.main.App.BatchTasks=async()=>structuredClone(S.receipts)
+          window.go.main.App.RetryBatchItem=async(id,i)=>{S.retries.push([id,i]);throw Error('合成重试错误')}
+        })
+        await btn('任务中心').click()
+        await btn('查看文件').click()
+        for(const width of [320,390,780,1160]){
+          await page.setViewportSize({width,height:600})
+          const scrollWidth=await page.evaluate(()=>document.documentElement.scrollWidth)
+          console.log('task layout',width,scrollWidth)
+          assert.equal(scrollWidth,width)
+          assert.ok(await page.getByRole('region',{name:'表格预览 sheet'}).evaluate(el=>el.scrollWidth>el.clientWidth))
+        }
+        assert.equal(await btn('继续').count(),0)
+        assert.equal(await btn('重试失败文件').count(),1)
+        await page.setViewportSize({width:390,height:600})
+        await btn('只看失败').click()
+        const failures=page.locator('tr').filter({has:btn('重试此文件')})
+        assert.equal(await failures.count(),2)
+        assert.match(await failures.last().innerText(),/fixture\/101\//)
+        await failures.last().getByRole('button').click()
+        await failures.last().getByRole('alert').filter({hasText:'合成重试错误'}).waitFor()
+        assert.deepEqual(await page.evaluate(()=>window.fixture.retries),[['batch',101]])
+        await page.evaluate(()=>{
+          const S=window.fixture,t=S.receipts[0]
+          t.Status='queued'
+          S.events['batch-task']()
+        })
+        await btn('暂停').waitFor()
+        assert.equal(await btn('继续').count(),0)
+        assert.equal(await btn('重试此文件').count(),0)
+        await page.evaluate(()=>{
+          const S=window.fixture,t=S.receipts[0]
+          t.Status='done';t.Failed=0;t.Done=105
+          t.Items.forEach(item=>item.Status='done')
+          S.events['batch-task']()
+        })
+        await page.getByText('当前没有失败文件').waitFor()
+        await btn('只看失败').click()
+        assert.equal(await page.locator('table.files tbody tr').count(),105)
+      })
     }
     assert.deepEqual(errors,[]);assert.deepEqual(forbidden,[])
     console.log(JSON.stringify({variant:baseline?'baseline':'candidate',passed:cases.length,pageErrors:errors.length,externalRequests:forbidden.length,platform:'Chromium; simulated Wails bridge, synthetic files only'}))
