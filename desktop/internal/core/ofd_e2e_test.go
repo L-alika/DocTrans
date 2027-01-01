@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -51,8 +52,20 @@ func TestOfdOfficeReal(t *testing.T) {
 	for _, output := range []string{"pdf", "ofd-single", "ofd-double"} {
 		res, err := RunOffice([]File{fileOf(office)}, OfficeOptions{Output: output, Deskew: true},
 			out, engine, step, noCancel)
+		// A text-bearing Office sample must keep its native searchable text in PDF.
+		// A scan-only Word document may still use OCR for a double-layer OFD.
+		if output == "ofd-double" && os.Getenv("DOCTRANS_OFFICE_NATIVE_TEXT") == "1" {
+			if err == nil || !strings.Contains(err.Error(), "已有文字层") {
+				t.Fatalf("expected explicit refusal of lossy native text conversion: %+v, %v", res, err)
+			}
+			t.Logf("Office ofd-double safely rejected: %v", err)
+			continue
+		}
 		if err != nil {
 			t.Fatalf("RunOffice %s: %v", output, err)
+		}
+		if res.Done != 1 || res.Pages < 1 {
+			t.Fatalf("empty office output %s: %+v", output, res)
 		}
 		matches, _ := filepath.Glob(filepath.Join(res.Dir, "*"))
 		t.Logf("Office %s: %+v files=%v", output, res, matches)

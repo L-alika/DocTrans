@@ -69,6 +69,13 @@ func decodeImage(data []byte) (image.Image, string, error) {
 		img, err := bmp.Decode(bytes.NewReader(data))
 		return img, "bmp", err
 	case bytes.HasPrefix(data, []byte("II*\x00")), bytes.HasPrefix(data, []byte("MM\x00*")):
+		_, frames, err := tiffPageOffsets(data)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(frames) != 1 {
+			return nil, "", errors.New("多页 TIFF 不能按单张图片读取，原文件已保留")
+		}
 		img, err := tiff.Decode(bytes.NewReader(data))
 		return img, "tiff", err
 	}
@@ -370,6 +377,20 @@ func processOne(file File, opts ImageOptions) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	_, frames, err := tiffPageOffsets(data)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(frames) > 1 {
+		unchanged := (opts.Format == "keep" || opts.Format == "tiff") && !opts.Trim && !opts.Enhance && !opts.Gray && opts.MaxWidth == 0 && opts.MaxHeight == 0 && (opts.Scale == 0 || opts.Scale == 100) && opts.DPI == 0
+		if !unchanged {
+			return nil, "", fmt.Errorf("这是 %d 页 TIFF，此操作无法输出完整多页文件；请选择保留原格式且不做图像调整，或先拆分副本", len(frames))
+		}
+		if _, err := visitFrames(data, func(image.Image) error { return nil }); err != nil {
+			return nil, "", err
+		}
+		return data, "tiff", nil
+	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 80000000) {
 		return nil, "", errors.New("单张图片超过 8000 万像素或尺寸无效")
@@ -457,14 +478,15 @@ func ProcessImages(files []File, opts ImageOptions, parent string, step func(str
 			continue
 		}
 		result.Done++
+		result.Pages += productPageCount(data)
 		result.Bytes += int64(len(data))
 	}
 	if result.Done == 0 {
 		return Result{}, fmt.Errorf("没有图片处理成功：%s", strings.Join(failures, "；"))
 	}
 	result.Dir = dir
-	result.Pages = result.Done
-	result.Message = fmt.Sprintf("成功 %d 张", result.Done)
+
+	result.Message = fmt.Sprintf("成功 %d 个文件，共 %d 页", result.Done, result.Pages)
 	if result.Failed > 0 {
 		result.Message += fmt.Sprintf("，失败 %d 张：%s", result.Failed, strings.Join(failures, "；"))
 	}

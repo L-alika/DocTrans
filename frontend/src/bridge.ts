@@ -45,7 +45,7 @@ export type BatchItem = {
 }
 export type BatchTask = {
   ID:string; Name:string
-  Status:'queued'|'running'|'paused'|'done'|'failed'|'cancelled'
+  Status:'queued'|'running'|'paused'|'done'|'failed'|'cancelled'|'archived'
   Message:string; Source:string; OutputDir:string; Spec:BatchSpec
   Items:BatchItem[]; CreatedAt:string; UpdatedAt:string
   Done:number; Failed:number; Pending:number; Running:number
@@ -54,10 +54,10 @@ export type WatchRule = {
   ID:string; Name:string; SourceDir:string; OutputDir:string; Spec:BatchSpec
   Extensions:string[]|null; IncludeSubdirs:boolean; Enabled:boolean
   ScanIntervalSec:number; StableScans:number; MaxAttempts:number
-  Disposition:'keep'|'move'; ProcessedDir:string
+  Disposition:'keep'|'archive-copy'; DispositionNotice?:string; ProcessedDir:string
   CreatedAt:string; UpdatedAt:string; LastScanAt:string; LastError:string
 }
-export type WatchRuleView = {Rule:WatchRule; Submitted:number; Done:number; Failed:number}
+export type WatchRuleView = {Rule:WatchRule; Submitted:number; Done:number; Failed:number; ArchiveIssues:number}
 export type WatchHistory = {RuleID:string; RuleName:string; Path:string; Status:string; Message:string; At:string}
 export type FulltextStats = {Docs:number; Pages:number; Chars:number}
 export type IndexResult = {Indexed:number; Skipped:number; Failed:number; Removed:number; Message:string; Errors:string[]|null}

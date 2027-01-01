@@ -16,8 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
-
-	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"unicode/utf8"
 )
 
 // OcrItem is one recognized text line. Box holds the four corner points
@@ -213,8 +212,13 @@ func StartOcrEngine() (OcrEngine, error) {
 		return nil, errors.New(st.Message)
 	}
 	python, script, modelDir, version, _ := ocrComponentPaths()
-	cmd := exec.Command(python, script)
+	// The line protocol is UTF-8 JSON, not the Windows console/codepage.
+	// -X utf8 also handles the embedded Python runtime in isolated mode.
+	// Override these variables only for the OCR child, never system-wide.
+	cmd := exec.Command(python, "-X", "utf8", script)
 	cmd.Env = append(os.Environ(),
+		"PYTHONUTF8=1",
+		"PYTHONIOENCODING=utf-8:strict",
 		"RAPIDOCR_MODEL_DIR="+modelDir,
 		"RAPIDOCR_MODEL_VERSION="+version)
 	cmd.Dir = filepath.Dir(script)
@@ -254,12 +258,20 @@ func (e *residentEngine) call(req ocrRequest) (*ocrResponse, error) {
 	if err != nil {
 		return nil, fmt.Errorf("OCR 服务中断：%w", err)
 	}
+	// encoding/json replaces malformed UTF-8 with U+FFFD instead of
+	// returning an error. Never publish a searchable layer from such data.
+	if !utf8.Valid(line) {
+		return nil, errors.New("OCR 服务返回非 UTF-8 数据；为避免文字层损坏，已停止本次识别")
+	}
 	var resp ocrResponse
 	if err := json.Unmarshal(line, &resp); err != nil {
 		return nil, fmt.Errorf("OCR 服务返回无效数据：%w", err)
 	}
 	if !resp.OK {
 		return nil, errors.New("OCR 识别失败：" + resp.Error)
+	}
+	if resp.ID != req.ID {
+		return nil, errors.New("OCR 服务响应编号不匹配；为避免文字错页，已停止本次识别")
 	}
 	return &resp, nil
 }
@@ -274,6 +286,11 @@ func (e *residentEngine) Recognize(imagePath string) ([]OcrItem, error) {
 	}
 	items := make([]OcrItem, 0, len(resp.Pages[0]))
 	for _, it := range resp.Pages[0] {
+		// Reject replacement markers as well as invalid raw bytes: unpaired
+		// JSON surrogate escapes are also silently replaced by encoding/json.
+		if strings.ContainsRune(it.Text, utf8.RuneError) {
+			return nil, errors.New("OCR 服务文字含 Unicode 替换字符；为避免生成乱码文字层，已停止本次识别")
+		}
 		if strings.TrimSpace(it.Text) == "" || len(it.TextRegion) < 4 {
 			continue
 		}
@@ -436,10 +453,21 @@ func ocrImageFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string) (
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := decodeImage(data)
+	var pages []ocrPage
+	_, err = visitFrames(data, func(img image.Image) error {
+		one, e := ocrRasterFrame(engine, img, opts, tmpDir)
+		if e == nil {
+			pages = append(pages, one...)
+		}
+		return e
+	})
 	if err != nil {
 		return nil, err
 	}
+	return pages, nil
+}
+
+func ocrRasterFrame(engine OcrEngine, img image.Image, opts OcrOptions, tmpDir string) ([]ocrPage, error) {
 	b := img.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 || int64(b.Dx())*int64(b.Dy()) > 80000000 {
 		return nil, errors.New("单张图片超过 8000 万像素或尺寸无效")
@@ -462,83 +490,27 @@ func ocrImageFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string) (
 		items: items}}, nil
 }
 
-// ocrPdfFile treats the PDF as a scan: it extracts each page's largest
-// embedded image, OCRs it and rebuilds the page at the original size.
-// Vector-only PDFs have no page image and fail with a clear message.
-func ocrPdfFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string,
-	step func(string), cancelled func() bool) ([]ocrPage, error) {
-	if _, err := readChecked(file); err != nil {
+// OCR a rendered page, not an extracted image object. Refuse an existing
+// text layer for double-layer re-export rather than replacing original text.
+func ocrPdfFile(engine OcrEngine, file File, opts OcrOptions, tmpDir string, step func(string), cancelled func() bool) ([]ocrPage, error) {
+	return recognizePDF(engine, file, opts, tmpDir, true, step, cancelled)
+}
+func recognizePDF(engine OcrEngine, file File, opts OcrOptions, tmpDir string, preserveText bool, step func(string), cancelled func() bool) ([]ocrPage, error) {
+	var pages []ocrPage
+	err := visitPDFPages(file, opts.DPI, preserveText, step, cancelled, func(img image.Image, w, h float64) error {
+		p, e := ocrRasterFrame(engine, img, opts, tmpDir)
+		if e != nil {
+			return e
+		}
+		p[0].pageW, p[0].pageH = w, h
+		pages = append(pages, p[0])
+		return nil
+	})
+	if err != nil {
 		return nil, err
-	}
-	dims, err := api.PageDimsFile(file.Path)
-	if err != nil {
-		return nil, fmt.Errorf("无法读取 PDF：%w", err)
-	}
-	f, err := os.Open(file.Path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	extracted, err := api.ExtractImagesRaw(f, nil, nil)
-	if err != nil {
-		return nil, fmt.Errorf("提取 PDF 页图失败：%w", err)
-	}
-	extracted = reorderExtractedImages(extracted, len(dims))
-	pages := make([]ocrPage, 0, len(dims))
-	for i, dim := range dims {
-		if cancelled != nil && cancelled() {
-			return nil, errors.New("已取消，未保留本批次结果")
-		}
-		step(fmt.Sprintf("OCR %s 第 %d / %d 页", filepath.Base(file.Path), i+1, len(dims)))
-		var best *struct {
-			data []byte
-			w, h int
-		}
-		if i < len(extracted) {
-			for _, img := range extracted[i] {
-				if img.IsImgMask || img.Thumb {
-					continue
-				}
-				data, err := io.ReadAll(img.Reader)
-				if err != nil {
-					continue
-				}
-				w, h := embeddedImageDims(data, img.Width, img.Height)
-				if best == nil || w*h > best.w*best.h {
-					best = &struct {
-						data []byte
-						w, h int
-					}{data, w, h}
-				}
-			}
-		}
-		if best == nil {
-			return nil, fmt.Errorf("第 %d 页没有可识别的扫描图（矢量 PDF 无需 OCR 或请先转图片）", i+1)
-		}
-		decoded, _, err := decodeImage(best.data)
-		if err != nil {
-			// pdfcpu may return raw flate-decoded pixels for some images.
-			if raw := rawRGB(best.data, best.w, best.h); raw != nil {
-				decoded = raw
-			} else {
-				return nil, fmt.Errorf("第 %d 页扫描图无法解码：%w", i+1, err)
-			}
-		}
-		final, items, err := recognizePage(engine, toNRGBA(decoded), tmpDir, opts.Deskew)
-		if err != nil {
-			return nil, err
-		}
-		jpegData, err := encodeJPEG(final)
-		if err != nil {
-			return nil, err
-		}
-		pages = append(pages, ocrPage{jpegData: jpegData,
-			imgW: final.Bounds().Dx(), imgH: final.Bounds().Dy(),
-			pageW: dim.Width, pageH: dim.Height, items: items})
 	}
 	return pages, nil
 }
-
 func rawRGB(data []byte, w, h int) *image.NRGBA {
 	if w <= 0 || h <= 0 || len(data) < w*h*3 {
 		return nil

@@ -58,7 +58,9 @@ async function downloadUpdate(){
  }catch(e){fail(e)}finally{busy.value=false}
 }
 async function migrate(source:string,dryRun:boolean){
+ if(!dryRun&&(!migration.value?.DryRun||migration.value.SourceRoot!==source||migration.value.Errors)){note.value='请先预览同一目录并处理错误';return}
  busy.value=true
+ if(dryRun)migration.value=null
  try{migration.value=await api.MigrateLegacy(source,dryRun);note.value=migration.value.Message;await load()}
  catch(e){fail(e)}finally{busy.value=false}
 }
@@ -107,7 +109,7 @@ onMounted(load)
 <div v-for="c in candidates" :key="c.Path" class="candidate">
 <span><code>{{c.Path}}</code><small>{{c.Found.join('、')}}</small></span>
 <button :disabled="busy" @click="migrate(c.Path,true)">预览</button>
-<button :disabled="busy" @click="migrate(c.Path,false)">开始迁移</button>
+
 </div>
 </template>
 <p v-else class="hint">未自动探测到旧版数据目录，可手动选择旧安装目录的 data 文件夹或用户目录下的 .pdfutil。</p>

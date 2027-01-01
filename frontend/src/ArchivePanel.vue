@@ -5,6 +5,10 @@ const props = defineProps<{taskId:number; taskReady:boolean; busy:boolean}>()
 const emit = defineEmits<{(e:'busy', v:boolean):void}>()
 const api = desktop!
 const note = ref(''), result = ref(''), issues = ref<string[]>([])
+const perIssuePage = 20
+const issuePage = ref(0)
+const pageIssues = computed(()=>issues.value.slice(issuePage.value*perIssuePage,(issuePage.value+1)*perIssuePage))
+function setIssues(list: string[] | null | undefined) { issuePage.value=0;issues.value=list||[] }
 const templates = ref<MetaTemplate[]>([]), templateId = ref('')
 const editing = ref<MetaTemplate|null>(null)
 const records = ref<MetaRecord[]>([]), recordId = ref('')
@@ -31,7 +35,7 @@ async function loadRecords(){
   records.value = templateId.value ? await api.ArchiveRecords(templateId.value) : []
   if(!records.value.some(r=>r.docId===recordId.value)) recordId.value=''
 }
-async function switchTemplate(){editing.value=template.value?JSON.parse(JSON.stringify(template.value)):null;common.value={};await run(loadRecords)}
+async function switchTemplate(){setIssues([]);result.value='';editing.value=template.value?JSON.parse(JSON.stringify(template.value)):null;common.value={};await run(loadRecords)}
 async function saveTemplate(){
   if(!editing.value)return
   const saved = await run(()=>api.SaveArchiveTemplate(JSON.parse(JSON.stringify(editing.value))))
@@ -52,8 +56,8 @@ function fieldOptions(f:{options?:string[]}):string{return (f.options||[]).join(
 function setFieldOptions(f:{options?:string[]},v:string){f.options=v.split(/[，,]/).map(x=>x.trim()).filter(Boolean)}
 async function apply(){
   const r = await run(()=>api.ApplyMetadata(props.taskId,templateId.value,{...common.value},pattern.value,overwrite.value))
-  if(r){result.value=r.Message;issues.value=[...r.Skipped,
-    ...r.Issues.map(i=>`${i.FileName} ${i.Label}：${i.Message}`)];await run(loadRecords)}
+  if(r){result.value=r.Message;setIssues([...(r.Skipped||[]),
+    ...(r.Issues||[]).map(i=>i.FileName+' '+i.Label+'：'+i.Message)]);await run(loadRecords)}
 }
 async function saveRecord(){
   if(!record.value)return
@@ -67,16 +71,16 @@ async function deleteRecord(){
 }
 async function validate(){
   const list = await run(()=>api.ValidateArchive(templateId.value))
-  if(list){issues.value=list.map(i=>`${i.FileName} ${i.Label}：${i.Message}`);
-    result.value=list.length?`校验发现 ${list.length} 个问题`:'校验通过，无问题'}
+  if(list!==undefined){setIssues((list||[]).map(i=>i.FileName+' '+i.Label+'：'+i.Message))
+    result.value=issues.value.length?'校验发现 '+issues.value.length+' 个问题':'校验通过，无问题'}
 }
 async function exportCatalog(format:string){
   const r = await run(()=>api.ExportCatalog(templateId.value,format))
-  if(r)result.value=r.Message+' · '+r.Dir
+  if(r?.Dir)result.value=r.Message+' · '+r.Dir
 }
 async function importCatalog(){
   const r = await run(()=>api.ImportCatalog(props.taskReady?props.taskId:0,templateId.value))
-  if(r){result.value=r.Message;issues.value=r.Issues;await run(loadRecords)}
+  if(r && (r.Message || r.Matched || r.Created || r.Issues?.length)){result.value=r.Message;setIssues(r.Issues);await run(loadRecords)}
 }
 async function previewRule(){
   if(!rule.value)return
@@ -86,7 +90,7 @@ async function previewRule(){
 async function createFolders(){
   if(!rule.value)return
   const r = await run(()=>api.CreateArchiveFolders(JSON.parse(JSON.stringify(rule.value)),ruleCount.value))
-  if(r)result.value=r.Message+' · '+r.Dir
+  if(r?.Dir)result.value=r.Message+' · '+r.Dir
 }
 function addSegment(){rule.value?.Segments.push({Name:'新段',Kind:'fixed',Value:'',Sep:'-',Width:0})}
 onMounted(async()=>{
@@ -109,7 +113,7 @@ onMounted(async()=>{
 <template v-if="editing">
 <div class="row"><label>模板名<input v-model="editing.name" :disabled="busy"></label>
 <label>说明<input v-model="editing.description" :disabled="busy"></label></div>
-<table class="grid"><thead><tr><th>字段名</th><th>key</th><th>类型</th><th>必填</th><th>默认值</th><th>枚举选项（逗号分隔）</th><th>最大长度</th><th></th></tr></thead>
+<div class="grid-scroll"><table class="grid"><thead><tr><th>字段名</th><th>key</th><th>类型</th><th>必填</th><th>默认值</th><th>枚举选项（逗号分隔）</th><th>最大长度</th><th></th></tr></thead>
 <tbody><tr v-for="(f,i) in editing.fields" :key="i">
 <td><input v-model="f.label" :disabled="busy"></td>
 <td><input v-model="f.key" :disabled="busy"></td>
@@ -121,7 +125,7 @@ onMounted(async()=>{
 <td><input :value="fieldOptions(f)" :disabled="busy||f.type!=='ENUM'" @change="setFieldOptions(f,($event.target as HTMLInputElement).value)"></td>
 <td><input type="number" min="0" v-model.number="f.maxLength" :disabled="busy"></td>
 <td><button :disabled="busy" @click="editing.fields.splice(i,1)">删</button></td>
-</tr></tbody></table>
+</tr></tbody></table></div>
 <div class="row"><button :disabled="busy" @click="addField">加字段</button>
 <button class="primary" :disabled="busy" @click="saveTemplate">保存模板</button>
 <span class="hint">模板与著录保存在程序数据目录（metadata-templates.json / doc-metadata.json）</span></div>
@@ -163,11 +167,20 @@ onMounted(async()=>{
 <button :disabled="busy" @click="deleteRecord">删除记录</button>
 <span class="hint">{{record.docId}}</span></div>
 </template>
-<ul v-if="issues.length" class="issues"><li v-for="(s,i) in issues.slice(0,100)" :key="i">{{s}}</li></ul>
+<div v-if="issues.length" class="issue-box" role="region" aria-label="问题清单">
+  <div class="issue-pages"><b>问题清单</b>
+    <span aria-live="polite">共 {{issues.length}} 项 · 第 {{issuePage*perIssuePage+1}} 至 {{Math.min((issuePage+1)*perIssuePage,issues.length)}} 项</span>
+    <template v-if="issues.length>perIssuePage">
+      <button :disabled="busy || issuePage===0" @click="issuePage--">上一页问题</button>
+      <button :disabled="busy || (issuePage+1)*perIssuePage>=issues.length" @click="issuePage++">下一页问题</button>
+    </template>
+  </div>
+  <ol :start="issuePage*perIssuePage+1"><li v-for="(issue,i) in pageIssues" :key="issuePage*perIssuePage+i">{{issue}}</li></ol>
+</div>
 
 <h3>档号规则与文件夹结构</h3>
 <template v-if="rule">
-<table class="grid"><thead><tr><th>段名</th><th>类型</th><th>值</th><th>前置分隔符</th><th>补零位数</th><th></th></tr></thead>
+<div class="grid-scroll"><table class="grid"><thead><tr><th>段名</th><th>类型</th><th>值</th><th>前置分隔符</th><th>补零位数</th><th></th></tr></thead>
 <tbody><tr v-for="(seg,i) in rule.Segments" :key="i">
 <td><input v-model="seg.Name" :disabled="busy"></td>
 <td><select v-model="seg.Kind" :disabled="busy"><option value="fixed">固定值</option><option value="seq">流水号</option></select></td>
@@ -175,7 +188,7 @@ onMounted(async()=>{
 <td><input v-model="seg.Sep" :disabled="busy" size="4"></td>
 <td><input type="number" min="0" max="10" v-model.number="seg.Width" :disabled="busy"></td>
 <td><button :disabled="busy" @click="rule.Segments.splice(i,1)">删</button></td>
-</tr></tbody></table>
+</tr></tbody></table></div>
 <div class="row"><button :disabled="busy" @click="addSegment">加段</button>
 <label>流水号起始<input type="number" min="0" v-model.number="rule.SeqStart" :disabled="busy"></label>
 <label>生成数量<input type="number" min="1" max="10000" v-model.number="ruleCount" :disabled="busy"></label>
@@ -197,9 +210,14 @@ onMounted(async()=>{
 .archive h3{margin:18px 0 8px;font-size:15px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}
 .row label,.opts label{display:flex;flex-direction:column;gap:4px;color:var(--muted)}
-.row label.check{flex-direction:row;align-items:center;color:var(--ink);padding-bottom:8px}
+.row label.check{position:static;flex-direction:row;align-items:center;color:var(--ink);padding-bottom:8px}
 .opts{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0}
 .archive input,.archive select{min-height:34px;padding:0 8px;border:1px solid var(--border,#ccc);border-radius:8px;background:transparent;color:var(--ink)}
+.row>*{max-width:100%;min-width:0}.archive select,.archive input{max-width:100%}
+.grid-scroll{overflow-x:auto;min-width:0}.issue-box{margin-top:10px;background:var(--paper);padding:10px 12px;border:1px solid var(--edge);border-radius:8px}
+.issue-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.issue-pages span{color:var(--muted);margin-right:auto}.issue-pages button{min-height:32px;padding:4px 8px;font-size:13px}
+.issue-box ol{margin:8px 0 0;padding-left:3rem;line-height:1.55;color:var(--ink);overflow-wrap:anywhere;user-select:text}
 .grid{border-collapse:collapse;width:100%;margin:8px 0}
 .grid th,.grid td{border:1px solid var(--border,#ccc);padding:4px 6px;text-align:left;font-weight:normal}
 .grid input{width:100%;min-height:28px;border:none;padding:0 2px}

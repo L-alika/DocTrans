@@ -31,29 +31,38 @@ test('uninstaller is registered and visible in installed apps', () => {
     assert.match(nsi, /CurrentVersion\\Uninstall\\DocTrans-Go/);
 });
 
-test('uninstall keeps user data unless explicitly confirmed', () => {
-    assert.match(nsi, /IfSilent keepData/);
-    assert.match(nsi, /MB_DEFBUTTON2/);
-    // Data dir removal only in the deleteData branch.
-    const deleteAt = nsi.indexOf('RMDir /r "$INSTDIR\\${DATA_DIR_NAME}"');
-    assert.ok(deleteAt > nsi.indexOf('deleteData:'), 'data deletion must be opt-in');
-    assert.ok(deleteAt < nsi.indexOf('keepData:'), 'data deletion must be opt-in');
-    // Registered-location guard before deleting anything.
+test('uninstall never recursively deletes data or unrecognized runtime files', () => {
     assert.match(nsi, /ReadRegStr \$0 HKCU "\$\{APP_KEY\}" "InstallLocation"/);
-    assert.doesNotMatch(nsi, /taskkill|ExecWait|nsExec/i);
+    assert.match(nsi, /!insertmacro RemovePayload/);
+    assert.doesNotMatch(nsi, /RMDir\s+\/r|Delete\s+".*\*|taskkill|ExecWait|nsExec/i);
+    assert.match(nsi, /Call CheckDestination[\s\S]*!insertmacro GuardDirectories[\s\S]*SetOverwrite on/);
+    assert.match(nsi, /FindFirst[\s\S]*所选目录内已有其他文件/);
+    assert.doesNotMatch(nsi, /WriteReg(Str|ExpandStr).*Environment/i);
 });
 
-test('payload manifest and version are parameterized', () => {
-    assert.match(nsi, /!ifndef APP_VERSION/);
-    assert.match(nsi, /!ifndef PAYLOAD_DIR/);
-    assert.match(nsi, /OutFile "DocTrans-Setup-\$\{APP_VERSION\}\.exe"/);
-    assert.match(nsi, /File "\$\{PAYLOAD_DIR\}\\DocTrans\.exe"/);
-    assert.match(nsi, /File \/nonfatal \/r "\$\{PAYLOAD_DIR\}\\ocr\\\*\.\*"/);
-    assert.match(nsi, /File \/nonfatal \/r "\$\{PAYLOAD_DIR\}\\libreoffice\\\*\.\*"/);
+test('component inclusion is required and production builds require private WebView2', () => {
+    assert.match(nsi, /!include "\$\{PAYLOAD_DIR\}\\components\.nsh"/);
+    assert.match(nsi, /!insertmacro InstallPayload/);
+    assert.doesNotMatch(nsi, /File\s+\/nonfatal/);
+    assert.match(nsi, /VIProductVersion "\$\{APP_VERSION_QUAD\}"/);
+    const builder=fs.readFileSync(path.join(__dirname,'../desktop/installer/build-installer.ps1'),'utf8');
+    assert.match(builder,/build\.ps1 -Version \$Version -RequireFixedWebView2/);
+    assert.ok(builder.indexOf('if ($CheckOnly) { return }') < builder.indexOf('Get-Command $Makensis'));
 });
 
 test('sections and functions are balanced', () => {
     const count = re => (nsi.match(re) || []).length;
     assert.equal(count(/^Section /gm), count(/^SectionEnd/gm));
     assert.equal(count(/^Function /gm), count(/^FunctionEnd/gm));
+});
+
+test('ships the project notice and reports invalid install destinations before copying', () => {
+    assert.equal(nsi.charCodeAt(0),0xFEFF,'UTF-8 BOM required for NSIS 3 defaults');
+    assert.match(nsi,/AllowSkipFiles off/);
+    assert.match(nsi,/!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDestination\s+!insertmacro MUI_PAGE_DIRECTORY/);
+    assert.match(nsi,/File "\$\{PAYLOAD_DIR\}\\LICENSE\.txt"/);
+    assert.match(nsi,/!insertmacro RemoveOwned "\$INSTDIR\\LICENSE\.txt"/);
+    const builder=fs.readFileSync(path.join(__dirname,'../desktop/installer/build-installer.ps1'),'utf8');
+    assert.match(builder,/Copy-Item -LiteralPath \(Join-Path \$repoDir 'LICENSE'\).*'LICENSE\.txt'/);
+    assert.match(nsi,/VIAddVersionKey "LegalCopyright" "Copyright \(c\) 2018 Alika"/);
 });

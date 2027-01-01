@@ -624,21 +624,6 @@ func catalogRows(t *MetaTemplate, records []MetaRecord) [][]string {
 	return rows
 }
 
-func catalogCSV(rows [][]string) []byte {
-	var b strings.Builder
-	b.WriteString("\uFEFF")
-	for _, row := range rows {
-		for i, cell := range row {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			b.WriteString(csvCell(cell))
-		}
-		b.WriteString("\r\n")
-	}
-	return []byte(b.String())
-}
-
 // ExportCatalog writes the catalog for a template into a fresh folder
 // under parent (format "csv" or "xlsx"); existing files are never
 // overwritten because the folder is new.
@@ -671,7 +656,7 @@ func ExportCatalog(dir, templateID, format, parent string) (Result, error) {
 	if format == "csv" {
 		data = catalogCSV(rows)
 	} else {
-		data, err = writeXLSX([]xlsxSheet{{Name: "档案目录", Rows: rows}})
+		data, err = writeArchiveCatalogXLSX(rows)
 		if err != nil {
 			return Result{}, err
 		}
@@ -726,11 +711,9 @@ func parseCatalogTable(name string, data []byte) ([][]string, error) {
 	return sheets[0].Rows, nil
 }
 
-// ImportCatalog imports a catalog file. Matching: 文档ID first, then
-// unique 档号 among existing records, then unique 文件名 among the
-// current batch and existing records. Unmatched rows with a 文件名 or
-// 档号 become new records; ambiguous rows are skipped. Every problem
-// is reported with its row number.
+// ImportCatalog imports an offline CSV or XLSX into the selected template.
+// Each accepted row targets exactly one document; conflicting identities or
+// repeated targets are reported with row numbers without changing that row.
 func ImportCatalog(dir, templateID, importPath string, batch []File) (ImportResult, error) {
 	data, err := os.ReadFile(importPath)
 	if err != nil {
@@ -753,56 +736,61 @@ func ImportCatalog(dir, templateID, importPath string, batch []File) (ImportResu
 	if t == nil {
 		return ImportResult{}, fmt.Errorf("模板不存在: %s", templateID)
 	}
+	var formatIssues []string
+	if strings.EqualFold(filepath.Ext(importPath), ".csv") {
+		table, formatIssues, err = restoreCatalogCSV(table, t)
+		if err != nil {
+			return ImportResult{}, err
+		}
+	}
 	header := table[0]
 	colField := map[int]string{}
 	fileNameCol, docIDCol := -1, -1
+	seenColumns := map[string]int{}
 	for i, h := range header {
 		h = strings.TrimSpace(h)
+		var column string
 		switch h {
 		case "文件名":
-			fileNameCol = i
-			continue
+			fileNameCol, column = i, "name"
 		case "文档ID", "docId":
-			docIDCol = i
-			continue
-		}
-		for _, f := range t.Fields {
-			if h == f.Label || h == f.Key {
-				colField[i] = f.Key
+			docIDCol, column = i, "id"
+		default:
+			for _, f := range t.Fields {
+				if h != f.Label && h != f.Key {
+					continue
+				}
+				if column != "" {
+					return ImportResult{}, fmt.Errorf("第1行表头：第%d列「%s」可匹配多个模板字段，请改用唯一的字段名", i+1, h)
+				}
+				colField[i], column = f.Key, "field:"+f.Key
 			}
 		}
+		if column == "" {
+			continue
+		}
+		if prev, duplicate := seenColumns[column]; duplicate {
+			return ImportResult{}, fmt.Errorf("第1行表头：第%d列「%s」与第%d列指向同一项，请只保留一列", i+1, h, prev+1)
+		}
+		seenColumns[column] = i
 	}
 	if len(colField) == 0 {
 		return ImportResult{}, errors.New("导入文件列与模板字段不匹配，未识别到任何字段列（表头应为模板字段名）")
 	}
-	// Known documents: batch files (docId = path) and existing records.
-	byFileName := map[string][]string{}
-	for _, file := range batch {
-		byFileName[filepath.Base(file.Path)] = append(byFileName[filepath.Base(file.Path)], file.Path)
-	}
-	for _, r := range s.records {
-		if r.FileName != "" {
-			known := false
-			for _, id := range byFileName[r.FileName] {
-				known = known || id == r.DocID
-			}
-			if !known {
-				byFileName[r.FileName] = append(byFileName[r.FileName], r.DocID)
-			}
-		}
-	}
-	byDanghao := map[string][]string{}
-	for _, r := range s.records {
-		if dh := trimOrEmpty(r.Values["danghao"]); dh != "" {
-			byDanghao[dh] = append(byDanghao[dh], r.DocID)
-		}
-	}
-	result := ImportResult{Issues: []string{}}
+	matcher := newCatalogMatcher(s.records, batch)
+	imported := map[string]int{}
+	dirty := false
+	result := ImportResult{Issues: append([]string{}, formatIssues...)}
 	cell := func(row []string, col int) string {
 		if col < 0 || col >= len(row) {
 			return ""
 		}
-		return trimOrEmpty(row[col])
+		// Empty cells still mean “leave unchanged”. Preserve meaningful whitespace
+		// in a supplied value instead of altering the document's own text.
+		if strings.TrimSpace(row[col]) == "" {
+			return ""
+		}
+		return row[col]
 	}
 	for r := 1; r < len(table); r++ {
 		row := table[r]
@@ -810,12 +798,6 @@ func ImportCatalog(dir, templateID, importPath string, batch []File) (ImportResu
 		values := map[string]string{}
 		for col, key := range colField {
 			if v := cell(row, col); v != "" {
-				// Undo the export-time formula neutralization so a
-				// round trip restores the original value.
-				if strings.HasPrefix(v, "'") && len(v) > 1 &&
-					strings.ContainsRune("=+-@", rune(v[1])) {
-					v = v[1:]
-				}
 				values[key] = v
 			}
 		}
@@ -835,75 +817,69 @@ func ImportCatalog(dir, templateID, importPath string, batch []File) (ImportResu
 			}
 		}
 		rowDocID, rowFileName := cell(row, docIDCol), cell(row, fileNameCol)
-		danghao := values["danghao"]
-		docID, ambiguous := "", ""
-		switch {
-		case rowDocID != "" && s.record(rowDocID) != nil:
-			docID = rowDocID
-		case rowDocID != "" && isBatchPath(batch, rowDocID):
-			docID = rowDocID
-		case danghao != "" && len(byDanghao[danghao]) == 1:
-			docID = byDanghao[danghao][0]
-		case danghao != "" && len(byDanghao[danghao]) > 1:
-			ambiguous = fmt.Sprintf("档号 %s 已著录于 %d 个文档", danghao, len(byDanghao[danghao]))
-		case rowFileName != "" && len(byFileName[rowFileName]) == 1:
-			docID = byFileName[rowFileName][0]
-		case rowFileName != "" && len(byFileName[rowFileName]) > 1:
-			ambiguous = fmt.Sprintf("文件名 %s 对应 %d 个文档", rowFileName, len(byFileName[rowFileName]))
-		}
-		created := false
-		if docID == "" {
-			if ambiguous != "" {
-				result.Issues = append(result.Issues,
-					fmt.Sprintf("第%d行匹配歧义（%s），已跳过，请补文档ID列后重导", rowNo, ambiguous))
-				continue
-			}
+		docID, problem := matcher.resolve(rowDocID, rowFileName, trimOrEmpty(values["danghao"]))
+		pos, exists := matcher.positions[docID]
+		if problem == "" && exists {
 			switch {
-			case rowDocID != "":
-				docID = rowDocID
-			case rowFileName != "":
-				docID = "file:" + rowFileName
-			case danghao != "":
-				docID = "danghao:" + danghao
-			default:
-				result.Issues = append(result.Issues,
-					fmt.Sprintf("第%d行无文件名/档号/文档ID，无法著录，已跳过", rowNo))
-				continue
+			case pos < 0:
+				problem = "现有档案中有重复的文档ID，无法确认目标记录"
+			case s.records[pos].TemplateID != t.ID:
+				problem = "匹配的记录属于其他模板，请切换模板或核对文档ID"
+			case rowDocID == "" && values["danghao"] != "":
+				if old := trimOrEmpty(s.records[pos].Values["danghao"]); old != "" && old != trimOrEmpty(values["danghao"]) {
+					problem = "文件名相同但原档号与本行档号冲突；如需更正档号，请补文档ID"
+				}
 			}
-			created = s.record(docID) == nil
 		}
-		rec := s.record(docID)
-		if rec == nil {
-			s.records = append(s.records, MetaRecord{DocID: docID, Values: map[string]string{}})
-			rec = &s.records[len(s.records)-1]
+		if first, duplicate := imported[docID]; problem == "" && duplicate {
+			problem = fmt.Sprintf("与第%d行指向同一文档，请保留一行后重导", first)
 		}
-		rec.TemplateID = t.ID
+		if problem != "" {
+			result.Issues = append(result.Issues, fmt.Sprintf("第%d行%s，已跳过", rowNo, problem))
+			continue
+		}
+		if !exists {
+			pos = len(s.records)
+			s.records = append(s.records, MetaRecord{DocID: docID, TemplateID: t.ID, Values: map[string]string{}})
+			matcher.positions[docID] = pos
+		}
+		rec := &s.records[pos]
+		oldNumber, oldName := trimOrEmpty(rec.Values["danghao"]), rec.FileName
 		if rowFileName != "" {
 			rec.FileName = rowFileName
-		} else if rec.FileName == "" && isBatchPath(batch, docID) {
+		} else if rec.FileName == "" && matcher.batchIDs[docID] {
 			rec.FileName = filepath.Base(docID)
 		}
-		for k, v := range values {
-			rec.Values[k] = v
-		}
-		rec.UpdatedAt = nowStamp()
-		if danghao != "" {
-			known := false
-			for _, id := range byDanghao[danghao] {
-				known = known || id == docID
-			}
-			if !known {
-				byDanghao[danghao] = append(byDanghao[danghao], docID)
+		changed := !exists || oldName != rec.FileName
+		for key, value := range values {
+			if rec.Values[key] != value {
+				rec.Values[key] = value
+				changed = true
 			}
 		}
-		if created {
-			result.Created++
-		} else {
+		if changed {
+			rec.UpdatedAt = nowStamp()
+			dirty = true
+			if rec.FileName != oldName {
+				matcher.names.change(oldName, docID, -1)
+				matcher.names.change(rec.FileName, docID, 1)
+			}
+			if newNumber := trimOrEmpty(rec.Values["danghao"]); newNumber != oldNumber {
+				matcher.numbers.change(oldNumber, docID, -1)
+				matcher.numbers.change(newNumber, docID, 1)
+			}
+		}
+		imported[docID] = rowNo
+		if exists || matcher.batchIDs[docID] {
 			result.Matched++
+		} else {
+			result.Created++
 		}
 	}
-	if err := s.saveRecords(); err != nil {
-		return ImportResult{}, err
+	if dirty {
+		if err := s.saveRecords(); err != nil {
+			return ImportResult{}, err
+		}
 	}
 	// Duplicate archive numbers after import are reported too.
 	for _, issue := range s.validateRecords(t, nil) {
@@ -915,15 +891,6 @@ func ImportCatalog(dir, templateID, importPath string, batch []File) (ImportResu
 	result.Message = fmt.Sprintf("导入完成：匹配 %d 行、新建 %d 行、问题 %d 项",
 		result.Matched, result.Created, len(result.Issues))
 	return result, nil
-}
-
-func isBatchPath(batch []File, path string) bool {
-	for _, f := range batch {
-		if f.Path == path {
-			return true
-		}
-	}
-	return false
 }
 
 // ---- archive number rule & folder structure ----

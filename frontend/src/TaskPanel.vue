@@ -12,7 +12,7 @@ const stats = ref<FulltextStats|null>(null)
 const query = ref('')
 const search = ref<SearchResult|null>(null)
 const indexErrors = ref<string[]>([])
-const taskLabels:Record<string,string> = {queued:'待处理',running:'运行中',paused:'已暂停',done:'已完成',failed:'有失败',cancelled:'已取消'}
+const taskLabels:Record<string,string> = {queued:'待处理',running:'运行中',paused:'已暂停',done:'已完成',failed:'有失败',cancelled:'已取消',archived:'旧版只读'}
 const itemLabels:Record<string,string> = {pending:'待处理',running:'处理中',done:'成功',failed:'失败'}
 function fail(e:unknown){note.value=String(e)}
 async function loadTasks(){try{tasks.value=await api.BatchTasks()}catch(e){fail(e)}}
@@ -141,9 +141,9 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <div class="row">
 <button v-if="t.Status==='running'||t.Status==='queued'" @click="control(t.ID,'pause')">暂停</button>
 <button v-if="['paused','queued','cancelled','failed'].includes(t.Status)" class="primary" @click="control(t.ID,'resume')">继续</button>
-<button v-if="t.Failed&&!['running','queued'].includes(t.Status)" @click="control(t.ID,'retry')">重试失败文件</button>
+<button v-if="t.Status!=='archived'&&t.Failed&&!['running','queued'].includes(t.Status)" @click="control(t.ID,'retry')">重试失败文件</button>
 <button v-if="['running','queued','paused'].includes(t.Status)" @click="control(t.ID,'cancel')">取消</button>
-<button v-if="!['running','queued'].includes(t.Status)" @click="control(t.ID,'delete')">删除记录</button>
+<button v-if="!['running','queued','archived'].includes(t.Status)" @click="control(t.ID,'delete')">删除记录</button>
 <button @click="expanded=expanded===t.ID?'':t.ID">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
 <span class="hint">{{t.OutputDir}}</span>
 </div>
@@ -152,7 +152,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <tbody><tr v-for="(item,i) in t.Items" :key="item.Path+i">
 <td :title="item.Path">{{item.Name}}</td><td>{{itemLabels[item.Status]}}</td><td>{{item.Attempts}}</td>
 <td class="path">{{item.Status==='failed'?item.Error:item.OutputPath}}</td>
-<td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued'].includes(t.Status)" @click="retryItem(t.ID,i)">重试此文件</button></td>
+<td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" @click="retryItem(t.ID,i)">重试此文件</button></td>
 </tr></tbody></table>
 <template v-if="previewItem&&previewItem.Preview">
 <b>表格预览：{{previewItem.Name}}</b>
@@ -170,9 +170,11 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <div v-for="view in rules" :key="view.Rule.ID" class="card">
 <div class="row"><b>{{view.Rule.Name}}</b>
 <span class="badge">{{view.Rule.Enabled?'监控中':'已停用'}}</span>
-<span>已转换 {{view.Done}} · 处理中 {{view.Submitted}} · 失败 {{view.Failed}}</span>
+<span>已转换 {{view.Done}} · 处理中 {{view.Submitted}} · 失败 {{view.Failed}}</span><span v-if="view.ArchiveIssues" role="status">归档副本待核对 {{view.ArchiveIssues}} 项，请查看处理记录；原件已保留。</span>
 <span class="hint">最近扫描 {{view.Rule.LastScanAt||'—'}}</span></div>
 <p class="path">{{view.Rule.SourceDir}} → {{view.Rule.OutputDir}}</p>
+<p v-if="view.Rule.DispositionNotice" class="path" role="status">{{view.Rule.DispositionNotice}}</p>
+<p v-if="view.Rule.Disposition==='archive-copy'" class="hint">另存已核验的归档副本；原件始终保留在监控目录。</p>
 <p v-if="view.Rule.LastError" class="path">{{view.Rule.LastError}}</p>
 <div class="row">
 <button @click="ruleAction(()=>api.SetWatchEnabled(view.Rule.ID,!view.Rule.Enabled))">{{view.Rule.Enabled?'停用':'启用'}}</button>
@@ -190,7 +192,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <label>稳定确认次数<input type="number" min="1" max="10" v-model.number="form.StableScans"></label>
 <label>最大尝试次数<input type="number" min="1" max="10" v-model.number="form.MaxAttempts"></label>
 <label>处理后源文件<select v-model="form.Disposition">
-<option value="keep">保留原处</option><option value="move">移到已处理目录</option></select></label>
+<option value="keep">保留原处</option><option value="archive-copy">另存已核验的归档副本（原件保留）</option></select></label>
 <label class="check"><input type="checkbox" v-model="form.IncludeSubdirs">包含子目录</label>
 <label class="check"><input type="checkbox" v-model="form.Enabled">启用</label>
 </div>
@@ -200,7 +202,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <div class="row">
 <button @click="pickInto('OutputDir','选择输出目录（产物直接归档到这里）')">选择输出目录</button><span class="path">{{form.OutputDir||'未选择'}}</span>
 </div>
-<div class="row" v-if="form.Disposition==='move'">
+<div class="row" v-if="form.Disposition==='archive-copy'">
 <button @click="pickInto('ProcessedDir','选择已处理目录')">选择已处理目录</button><span class="path">{{form.ProcessedDir||'未选择'}}</span>
 </div>
 <div class="row">

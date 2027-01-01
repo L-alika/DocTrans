@@ -9,7 +9,7 @@ package core
 // embedded image (pdfcpu cannot render pages), so a vector PDF gets a
 // "no embedded scan" warning instead of rendered blank/blur checks,
 // and PDF effective DPI assumes the scan fills the page. Multi-frame
-// TIFF checks the first frame only. Skew detection is not ported.
+// TIFF checks each main image directory, with an explicit quality limit. Skew detection is not ported.
 
 import (
 	"bytes"
@@ -277,21 +277,56 @@ func dpiCheck(dpi float64, source string, opts QcOptions) QcCheck {
 }
 
 func inspectQcImage(data []byte, magic string, r *QcFileResult, opts QcOptions) {
-	img, _, err := decodeImage(data)
-	if err != nil {
-		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-",
-			"图片无法解码，疑似损坏（" + err.Error() + "）"})
+	bo, offsets, problem := tiffPageOffsets(data)
+	if problem != nil {
+		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", problem.Error()})
 		return
 	}
+	if len(offsets) > 1 {
+		r.Pages = len(offsets)
+		checked := 0
+		_, e := visitFrames(data, func(img image.Image) error {
+			n := checked
+			checked++
+			if n >= opts.MaxPages {
+				return nil
+			}
+			dpi, ok := tiffDPIAt(data, bo, int(offsets[n]))
+			first := len(r.Checks)
+			inspectQcFrame(img, dpi, ok, r, opts)
+			for j := first; j < len(r.Checks); j++ {
+				r.Checks[j].Name = fmt.Sprintf("第%d页 %s", n+1, r.Checks[j].Name)
+			}
+			return nil
+		})
+		if e != nil {
+			r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", e.Error()})
+			return
+		}
+		if len(offsets) > opts.MaxPages {
+			r.Checks = append(r.Checks, QcCheck{"逐页检测范围", "WARN", fmt.Sprintf("前 %d/%d 页", opts.MaxPages, len(offsets)), "其余页仅核对可解码，未进行空白/模糊/DPI检测"})
+		}
+		return
+	}
+	img, _, err := decodeImage(data)
+	if err != nil {
+		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL", "-", "图片无法解码：" + err.Error()})
+		return
+	}
+	r.Pages = 1
+	dpi, ok := imageDPI(data, magic)
+	inspectQcFrame(img, dpi, ok, r, opts)
+}
+
+func inspectQcFrame(img image.Image, dpi float64, hasDPI bool, r *QcFileResult, opts QcOptions) {
 	b := img.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 || int64(b.Dx())*int64(b.Dy()) > 80000000 {
 		r.Checks = append(r.Checks, QcCheck{"完整性", "FAIL",
 			fmt.Sprintf("%dx%d", b.Dx(), b.Dy()), "单张图片超过 8000 万像素或尺寸无效"})
 		return
 	}
-	r.Pages = 1
 	r.Checks = append(r.Checks, QcCheck{"完整性", "PASS", fmt.Sprintf("%dx%d", b.Dx(), b.Dy()), ""})
-	if dpi, ok := imageDPI(data, magic); ok {
+	if hasDPI {
 		r.Checks = append(r.Checks, dpiCheck(dpi, "元数据", opts))
 	} else {
 		// No DPI metadata: estimate from the A4 long edge, as the old
@@ -596,7 +631,9 @@ func tiffDPI(data []byte) (float64, bool) {
 	} else if data[0] != 'I' {
 		return 0, false
 	}
-	ifd := int(bo.Uint32(data[4:]))
+	return tiffDPIAt(data, bo, int(bo.Uint32(data[4:])))
+}
+func tiffDPIAt(data []byte, bo binary.ByteOrder, ifd int) (float64, bool) {
 	if ifd+2 > len(data) {
 		return 0, false
 	}

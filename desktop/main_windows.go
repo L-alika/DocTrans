@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"doctrans/desktop/internal/core"
+	"doctrans/desktop/internal/fixedwebview"
 	"embed"
 	"encoding/base64"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	syswindows "golang.org/x/sys/windows"
 	"io/fs"
 	"log"
 	"net/http"
@@ -459,12 +461,34 @@ func (a *App) MigrateLegacy(sourceRoot string, dryRun bool) (core.MigrationRepor
 		}
 		sourceRoot = dir
 	}
-	return core.MigrateLegacyData(sourceRoot, a.dir, dryRun)
+	r, err := core.MigrateLegacyData(sourceRoot, a.dir, dryRun)
+	if err == nil && !dryRun && r.Errors == 0 && a.center != nil {
+		err = a.center.ReloadLegacyHistory()
+	}
+	return r, err
+}
+
+// Set to yes by the offline installer build; developer builds may use a system runtime.
+var requireFixedWebView2 = "no"
+
+func showStartupError(message string) {
+	// There is no visible console in the distributed Windows GUI application.
+	text, err := syswindows.UTF16PtrFromString(message)
+	if err != nil {
+		text, _ = syswindows.UTF16PtrFromString("无法启动桌面界面，请使用完整安装包修复。")
+	}
+	title, _ := syswindows.UTF16PtrFromString("档通无法启动")
+	_, _ = syswindows.MessageBox(0, text, title, syswindows.MB_OK|syswindows.MB_ICONERROR)
 }
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
+	}
+	webviewDir, err := fixedwebview.Resolve(exe, requireFixedWebView2 == "yes")
+	if err != nil {
+		showStartupError(err.Error())
+		os.Exit(1)
 	}
 	dir := os.Getenv("DOCTRANS_DATA_DIR")
 	if dir == "" {
@@ -501,7 +525,7 @@ func main() {
 	err = wails.Run(&options.App{
 		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
 		AssetServer:        &assetserver.Options{Assets: assets, Handler: http.HandlerFunc(a.queue.Preview)},
-		Windows:            &windows.Options{WebviewUserDataPath: filepath.Join(dir, "webview")},
+		Windows:            &windows.Options{WebviewBrowserPath: webviewDir, WebviewUserDataPath: filepath.Join(dir, "webview")},
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9a6689ca-82a7-4b36-ba4f-9f859c0a56c0"},
 		DragAndDrop:        &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true},
 		OnStartup: func(ctx context.Context) {
@@ -540,6 +564,11 @@ func main() {
 	})
 	a.queue.Close()
 	if err != nil {
+		if webviewDir != "" {
+			// Wails also checks the actual browser version; a partial or stale
+			// fixed distribution must not fail only in an invisible console.
+			showStartupError("桌面界面启动失败。请检查本地安装是否完整。\n界面组件：" + webviewDir + "\n" + err.Error())
+		}
 		log.Fatal(err)
 	}
 }

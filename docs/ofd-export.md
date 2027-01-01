@@ -1,5 +1,23 @@
 # OFD 输出
 
+## Go/Wails 版：OFD 生成格式与自检
+
+当前 Go/Wails 桌面转换器生成 GB/T 33190—2016 的单文档 OFD 输出，主入口
+声明 OFD 1.0。文档内页、字体、绘制参数、图像资源、图层、块与图元共用
+一个递增 ID 序列；每个 ID 为正整数且文档范围内唯一。`CommonData` 首项
+`MaxUnitID` 等于实际最大 ID，随后为 `PageArea`、`PublicRes` 和 `DocumentRes`。
+生成后、保留产物前，验证 ZIP 可读性、XML、页数、文档级 ID 唯一性和
+图像/字体/绘制参数的类型正确引用。该自检针对本程序生成的固定结构，
+并非所有 OFD 文档的完整 XSD 校验，也不代表已通过第三方阅读器实机认证。
+
+依据：[GB/T 33190—2016 国家标准](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=3AF6682D939116B6F5EED53D01A9DB5D)
+第 7.3 节表 2、第 7.5 节表 6，以及附录 A.1（OFD.xsd）与 A.2（Document.xsd）。
+
+Go 版当前支持范围、已有文本层保护和依赖要求见
+[桌面版说明](../desktop/README.md) 与 [第 12 阶段完整性验收](stage12-integrity-validation.md)。
+**下文为原 Java/Electron 版的历史说明**，其中 OFDRW、JVM 参数及历史
+转换入口不是 Go/Wails 版的现行配置。正式阅读器打开、检索及复制兼容性仍需实机验证。
+
 档通 DocTrans 可把 PDF、图片、Office 文档、OFD 输出为 OFD（GB/T 33190 容器，
 由 OFDRW 生成）。本文说明支持范围、文本层来源与失败行为。
 

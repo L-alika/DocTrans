@@ -9,12 +9,8 @@ Go 版桌面端说明书。旧版 Java/Electron 说明书见
 
 ## 安装与启动
 
-- 正式版用安装包 `DocTrans-Setup-<版本>.exe`（可选安装目录、
-  开始菜单/桌面快捷方式、卸载列表可见，卸载默认保留数据）；
-  测试包解压到可写的独立文件夹后双击 `DocTrans-PDF-x64.exe`。
-- 需要 Microsoft Edge WebView2 Runtime（Windows 11 与较新
-  Windows 10 一般自带；没有时程序无法显示界面，先从微软官网
-  安装 WebView2 Runtime）。
+- Go 版目前尚未发布通过干净 Windows 离线验收的正式包。正式安装包应允许自选本机安装目录，带卸载入口，卸载时保留用户数据；界面、OCR 和 Office 转换所需组件均应随包提供，无需手动安装、下载或改 PATH。
+- 开发测试包解压到可写的独立文件夹，双击 `DocTrans-PDF-x64.exe`。只有开发构建且没有私有 `webview2/` 目录时才可用系统已有的 WebView2。正式构建缺少/损坏私有组件时，请使用完整包修复。
 - 当前构建未做代码签名，SmartScreen 可能警告「未知发布者」，
   请只使用可信来源的包并核对 SHA256。
 - 数据保存在程序旁 `DocTrans-Go-Data`（任务、监控、全文索引、
@@ -44,8 +40,8 @@ Go 版桌面端说明书。旧版 Java/Electron 说明书见
 | 拆分 PDF | 一份 PDF 每页一份文件 | 按范围提取用「页面管理」 |
 | 压缩 PDF | 结构优化减小体积 | 不重采样图片；未变小不生成副本（与旧版工具箱压缩不同） |
 | 图片处理 | 批量压缩/格式转换/缩放/去白边/扫描增强/转灰度 | JPG 质量、比例或最大宽高（只缩小）、DPI 写入；EXIF 方向自动摆正；WebP 不支持 |
-| OCR 双层 PDF | 图片/扫描 PDF 识别生成可搜索 PDF | 需 OCR 组件（见下）；自动纠偏保守触发；矢量 PDF 不适用（会明确报错） |
-| OFD 输出 | 单层/双层 OFD | 生成后自动结构校验；双层需 OCR 组件；矢量 PDF 单层需 LibreOffice |
+| OCR 双层 PDF | 图片/扫描 PDF 识别生成可搜索 PDF | 需 OCR 组件（见下）；已有可搜索原生文字的 PDF 不用 OCR 覆盖 |
+| OFD 输出 | 单层/双层 OFD | 生成后自动结构校验；双层需 OCR 组件；PDF 单层可视副本使用内置 PDFium，不依赖 LibreOffice |
 | Office 转换 | Word/Excel/PPT 等转 PDF 或 OFD | 需 LibreOffice（见下）；转 PDF 保留文字层 |
 | 转换前质检 | DPI/空白页/模糊检测报告 | 阈值可调、导出 CSV；矢量 PDF 只给警告不逐页检 |
 | 档案著录 | 元数据模板、批量著录、目录导入导出、档号规则建目录 | 见下「质检与著录」 |
@@ -62,28 +58,22 @@ DocTrans-PDF-x64.exe
 ocr\
   rapidocr_service.py
   rapidocr_wrapper.py
-  python\          Python 运行时（或系统 Python，见环境变量）
+  python\          正式包内置的 Python 运行时
   models\          PP-OCR 模型（.onnx 与 ppocr_keys_*.txt）
 ```
 
 - 模型按 PP-OCR v6 优先、缺失自动回退 v5→v4；模型文件若是
   Git LFS 指针（几百字节的文本）视为缺失，工具会明确提示，
-  不会假装识别成功。测试包只含脚本与字典，模型与 Python
-  运行时需按测试包说明另行放置（分发方式待最终拍板）。
-- 已有旧版安装时，可用环境变量指向旧版组件：
+  不会假装识别成功。开发测试包可能只有脚本或字典；开发者按测试包说明准备组件，正式包缺件则不应发行。
+- 仅供开发联调：可用进程环境变量指向已有测试组件；这不是用户的安装步骤或离线发行验收：
   `DOCTRANS_OCR_PYTHON`、`DOCTRANS_OCR_SERVICE`、
   `RAPIDOCR_MODEL_DIR`。
 - 组件缺失时相关任务会暂停并说明原因，装好后在任务中心
   点「继续」，不会整批失败。
 
-## LibreOffice 放置（Office 转换、矢量 PDF 转单层 OFD 需要）
+## Office 转换所需组件
 
-查找顺序：环境变量 `DOCTRANS_LIBREOFFICE` /
-`LIBREOFFICE_PATH` → 程序同目录 `libreoffice\` 便携版
-（内含 `program\soffice.exe`）→ 系统安装目录 → PATH。
-未找到时工具明确提示安装方法（https://www.libreoffice.org/download/），
-不会假装转换成功。版式与 Microsoft Office 可能有字体、公式、
-分页差异，重要文档请人工核对。
+正式包应自带 `libreoffice/program/soffice.exe` 和完整配套资源。若完备安装仍提示缺件，请用完整安装包修复，不必另装 Office、LibreOffice 或修改 PATH。开发/旧便携包可能使用已装的 LibreOffice；不代表新的正式包离线验证通过。Word、Excel 或 PPT 的字体、公式和分页可能与 Microsoft Office 有差异，重要文档请人工核对。将已有 PDF 转为单层 OFD 不需要 LibreOffice。
 
 ## 授权激活
 
@@ -148,12 +138,10 @@ ocr\
 
 - 未做 Windows 实机全流程验证（安装/升级/卸载、各工具冒烟、
   OFD 阅读器兼容），测试包请在可回退的机器上试用。
-- 未代码签名；OCR/LibreOffice 组件分发方式未最终拍板，
-  测试包不含模型与 Python 运行时。
+- 当前候选未签名，完整的运行时许可、干净机器断网安装/升级/卸载和实际转换仍需验收。独立测试包不等于正式安装包。
 - 加密、签章、交互表单 PDF 请保留原件并人工核对；页数校验
   不能验证内容完整性。页面管理/导出不保留签章与表单交互。
-- 扫描 PDF 的 OCR/OFD 按主图重建页面，矢量文字、链接、
-  签章、表单不保留；没有扫描图的页面明确报错。
+- 扫描 PDF 的 OCR 和 PDF 转 OFD 使用内置 PDFium 整页渲染。单层 OFD 是可视副本，不保留可编辑文字或链接；已有原生文字的 PDF 不用 OCR 重建，有签名、表单、附件的文件拒绝平展。
 - 无文档管理、OCR 校对台、智能分类、转换统计、PDF 工具箱
   （加密/水印/页码/书签）、合并 OFD、登录与服务器部署
   （完整清单见 feature-parity.md）。

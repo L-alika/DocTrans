@@ -1,4 +1,4 @@
-param([switch]$CleanInstall, [string]$Version = '')
+param([switch]$CleanInstall, [string]$Version = '', [switch]$RequireFixedWebView2)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -18,6 +18,7 @@ try {
     # license public key (never a private key). Without a public key
     # the build keeps the placeholder and licensing stays unrestricted.
     $ldflags = '-H windowsgui -s -w'
+    if ($RequireFixedWebView2) { $ldflags += ' -X main.requireFixedWebView2=yes' }
     if ($Version) {
         if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
             throw "Version must be semantic versioning, e.g. 1.4.0 (got $Version)"
