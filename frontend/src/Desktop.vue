@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { ArrowRightLeft, ChevronDown, ChevronUp, FolderOpen, Moon, Plus, Sun } from 'lucide-vue-next'
 import { desktop, type Task, type Row, type Settings, type ImageOptions, type OcrOptions, type OcrStatus, type OfdOptions, type OfficeOptions, type OfficeStatus, type QcOptions, type QcReport, type TableOptions, type BatchSpec } from './bridge'
 import { checkImageBatch, imageProblem, leaf, modes, recommend, toolGroups, tools, type Mode, type Tool } from './conversionDesk'
+import ToolFinder from './ToolFinder.vue'
 import ConversionPresets from './ConversionPresets.vue'
 import type {ConversionPreset, PresetOptions} from './bridge'
 import ArchivePanel from './ArchivePanel.vue'
@@ -11,13 +12,31 @@ import ReleasePanel from './ReleasePanel.vue'
 
 const api = desktop!
 const PageEditor = defineAsyncComponent(() => import('./PageEditor.vue'))
+const PDFComparison = defineAsyncComponent(() => import('./PDFComparison.vue'))
+const comparison = ref(0)
 const PageNumbersPanel = defineAsyncComponent(() => import('./PageNumbersPanel.vue'))
 const numberEditor = ref(0)
+const finderOpen=ref(false)
+const DuplexMerge = defineAsyncComponent(() => import('./DuplexMerge.vue'))
+const duplexEditor=ref(0),mergeStyle=ref<'standard'|'duplex'>('standard')
 type View = 'convert' | 'tasks' | 'archive' | 'release'
 const views: {id: View; title: string}[] = [
   {id:'convert',title:'文档转换'}, {id:'tasks',title:'任务中心'}, {id:'archive',title:'档案著录'}, {id:'release',title:'授权与更新'}
 ]
 const view = ref<View>('convert'), manual = ref<Tool | ''>(''), editor = ref(0)
+const editorActive=computed(()=>!!(editor.value||numberEditor.value||duplexEditor.value||comparison.value))
+const modalActive=computed(()=>editorActive.value||finderOpen.value)
+const convertButton=ref<HTMLButtonElement>(),toolSelector=ref<HTMLSelectElement>()
+async function closeEditor(which:'pages'|'numbers'|'duplex'|'compare'){
+  if(which==='pages')editor.value=0
+  if(which==='numbers')numberEditor.value=0
+  if(which==='duplex')duplexEditor.value=0
+  if(which==='compare')comparison.value=0
+  await nextTick()
+  if(modalActive.value)return
+  const target=convertButton.value&&!convertButton.value.disabled?convertButton.value:toolSelector.value
+  target?.focus({preventScroll:true})
+}
 const pref = ref<Settings>({Mode:'quick',Dark:false}), ready = ref(false)
 const tasks = ref<Task[]>([]), rows = ref<Row[]>([]), selected = ref(0), offset = ref(0)
 const task = computed(() => tasks.value.find(t => t.ID === selected.value))
@@ -75,20 +94,21 @@ const reason = computed(() => {
   if(needsOffice.value && !officeStatus.value?.Ready)return officeHint.value
   if(needsOcr.value && !ocrStatus.value?.Ready)return ocrHint.value
   if(['office','ocr','ofd','qc','table'].includes(id))return ''
+  if(active.value.id==='compare')return k.PDF===2&&t.Count===2?'':'PDF 视觉对比需要恰好两份 PDF。'
   if(k.PDF!==t.Count)return '此工具只接受 PDF，请按类型分批。'
-  return id==='merge' ? (t.Count<2?'合并至少需要两份 PDF。':'') : (t.Count!==1?'此工具每次处理一份 PDF。':'')
+  return id==='merge' ? (mergeStyle.value==='duplex'&&t.Count!==2?'正反面合并仅接受两份 PDF。':t.Count<2?'合并至少需要两份 PDF。':'') : (t.Count!==1?'此工具每次处理一份 PDF。':'')
 })
 const hasOptions = computed(() => ['process','ocr','ofd','office','qc','table'].includes(active.value.id))
 const hasChoice = computed(() => !!manual.value || !!recommended.value)
-const actionText = computed(() => active.value.id==='office'?'导出 '+(officeOpts.value.Output==='pdf'?'PDF':'OFD'):active.value.action)
-const outputHint = computed(() => active.value.id==='office' ?
+const actionText = computed(() => active.value.id==='merge'&&mergeStyle.value==='duplex'?'核对正反面页序':active.value.id==='office'?'导出 '+(officeOpts.value.Output==='pdf'?'PDF':'OFD'):active.value.action)
+const outputHint = computed(() => active.value.id==='merge'&&mergeStyle.value==='duplex'?'核对两份 PDF 的正反面和扫描顺序，逐页交错生成新文件。':active.value.id==='office' ?
   (officeOpts.value.Output==='pdf'?'输出为 PDF，保留文档原有文字。':officeOpts.value.Output==='ofd-single'?'输出为单层 OFD，不做 OCR。':'输出为双层 OFD，含 OCR 文字层。') :
   active.value.id==='ofd'?(ofdOpts.value.Mode==='double'?'输出为双层 OFD，含 OCR 文字层。':'输出为单层 OFD，不做 OCR。'):
   active.value.detail)
 function fail(e:unknown){note.value=String(e)}
 function resetFeedback(){note.value='';result.value='';resultDir.value='';qcReport.value=null}
 async function navigate(to:View, focus=false){
-  if(blocked.value && !focus)return
+  if(modalActive.value||(blocked.value && !focus))return
   view.value=to
   if(focus){await nextTick();mainView.value?.focus({preventScroll:true});mainView.value?.scrollIntoView({block:'start'})}
 }
@@ -99,12 +119,12 @@ function update(change:Partial<Settings>){
   if(ready.value)saving=saving.then(()=>api.Save(value)).catch(fail)
 }
 function changeMode(mode:Mode){
-  if(blocked.value)return
-  manual.value='';toolOptionsOpen.value=false;officeOpts.value.Output='pdf';resetFeedback();update({Mode:mode})
+  if(blocked.value||modalActive.value)return
+  manual.value='';mergeStyle.value='standard';toolOptionsOpen.value=false;officeOpts.value.Output='pdf';resetFeedback();update({Mode:mode})
 }
 function changeTool(id:Tool|''){
-  if(blocked.value)return
-  manual.value=id;if(!id)officeOpts.value.Output='pdf';toolOptionsOpen.value=false;resetFeedback()
+  if(blocked.value||editorActive.value)return
+  manual.value=id;mergeStyle.value='standard';if(!id)officeOpts.value.Output='pdf';toolOptionsOpen.value=false;resetFeedback()
 }
 let revision=0, pageKey='', timer:number
 let stopDrop:(()=>void)|undefined, stopError:(()=>void)|undefined, stopStep:(()=>void)|undefined
@@ -114,7 +134,7 @@ async function refresh(){
     const data=await api.Tasks()
     if(n!==revision)return
     tasks.value=data || []
-    if(!task.value){selected.value=tasks.value.at(-1)?.ID||0;offset.value=0;rows.value=[];pageKey=''}
+    if(!task.value&&!modalActive.value){mergeStyle.value='standard';selected.value=tasks.value.at(-1)?.ID||0;offset.value=0;rows.value=[];pageKey=''}
     const t=task.value
     if(!t){rows.value=[];pageKey='';pageError.value=false;return}
     const key=[t.ID,offset.value,Math.min(t.Count,offset.value+100)].join('/')
@@ -126,17 +146,17 @@ async function refresh(){
 }
 function select(id:number,start=0){
   if(!id)return
-  if(selected.value!==id)resetFeedback()
+  if(selected.value!==id){resetFeedback();mergeStyle.value='standard'}
   selected.value=id;offset.value=start;rows.value=[];pageKey='';pageError.value=false;void refresh()
 }
 async function pick(folder:boolean){
-  if(blocked.value)return
+  if(blocked.value||modalActive.value)return
   picking.value=true
   try { const id=await api.Pick(folder); if(id)select(id) } catch(e){fail(e)} finally {picking.value=false}
 }
 function openShortcut(event:KeyboardEvent){
   if(event.defaultPrevented || event.isComposing || event.keyCode===229 || event.repeat || !event.ctrlKey ||
-     event.altKey || event.metaKey || event.key.toLowerCase()!=='o' || view.value!=='convert' || editor.value || numberEditor.value)return
+     event.altKey || event.metaKey || event.key.toLowerCase()!=='o' || view.value!=='convert' || modalActive.value)return
   const target=event.target
   if(target instanceof Element && target.closest('input:not([type=radio]),textarea,select,[contenteditable=true],dialog'))return
   event.preventDefault()
@@ -198,10 +218,12 @@ function batchSpec():BatchSpec{
     Image:{...imageOpts.value},Ocr:{...ocrOpts.value},Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
 }
 async function convert(){
-  if(blocked.value || reason.value || view.value!=='convert' || !task.value)return
+  if(blocked.value || modalActive.value || reason.value || view.value!=='convert' || !task.value)return
   const id=selected.value, op=active.value.id, count=task.value.Count, spec=batchSpec()
   if(op==='pages'||op==='raster'){editor.value=id;return}
   if(op==='page-numbers'){numberEditor.value=id;return}
+  if(op==='merge'&&mergeStyle.value==='duplex'){duplexEditor.value=id;return}
+  if(op==='compare'){comparison.value=id;return}
   busy.value=true;resetFeedback();progress.value='请选择保存位置…'
   try {
     if(op==='images'){
@@ -229,7 +251,7 @@ onMounted(async()=>{
   const rt=window.runtime
   if(rt){
     stopStep=rt.EventsOn('pdf-step',s=>{if(busy.value)progress.value=s})
-    stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !editor.value && !numberEditor.value)select(id);else void refresh()})
+    stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !modalActive.value)select(id);else void refresh()})
     stopError=rt.EventsOn('scan-error',fail);rt.OnFileDrop(()=>{},false)
   }
   timer=window.setInterval(()=>{if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()},600)
@@ -274,15 +296,23 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
     </div>
     <p v-if="task?.Errors" class="notice">最近无法读取：{{task.LastError}}</p>
     <div v-if="view==='convert'" class="output-block">
+      <div class="tool-choice-row">
       <label class="output-picker">处理方式
-        <select :value="manual" :disabled="blocked" @change="changeTool(($event.target as HTMLSelectElement).value as Tool|'')">
+        <select ref="toolSelector" :value="manual" :disabled="blocked" @change="changeTool(($event.target as HTMLSelectElement).value as Tool|'')">
           <option value="">{{recommended?'按模式推荐：'+tools.find(t=>t.id===recommended)?.title:'按模式推荐'}}</option>
           <optgroup v-for="group in toolGroups" :key="group" :label="group">
             <option v-for="tool in tools.filter(t=>t.group===group)" :key="tool.id" :value="tool.id">{{tool.title}}</option>
           </optgroup>
         </select>
       </label>
+      <ToolFinder :disabled="blocked||editorActive" :selected="hasChoice?active.id:undefined" :recommended="recommended" :batch="task" :rows="rows" @choose="changeTool" @open-change="finderOpen=$event"/>
+      </div>
       <p v-if="hasChoice" class="action-detail">{{outputHint}}</p>
+      <label v-if="active.id==='merge'&&sourceReady&&task?.Count===2" class="output-picker">合并方式
+        <select v-model="mergeStyle" aria-label="合并方式" :disabled="blocked">
+          <option value="standard">普通合并（整份接续）</option><option value="duplex">正反面扫描合并（逐页交错）</option>
+        </select>
+      </label>
       <details v-if="hasChoice && hasOptions" class="options" :open="toolOptionsOpen" @toggle="toolOptionsOpen=($event.target as HTMLDetailsElement).open">
         <summary>调整参数</summary>
 <div v-if="active.id==='process'" class="image-opts">
@@ -353,8 +383,8 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
 </details>
       <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
-        <button class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
-        <p id="process-hint">{{reason || (['pages','raster','page-numbers'].includes(active.id)?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
+        <button ref="convertButton" class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
+        <p id="process-hint">{{reason || (active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
         <button v-if="needsOcr && !ocrChecking && !ocrStatus?.Ready" :disabled="blocked" @click="checkOcr">重新检查 OCR</button>
         <button v-if="needsOffice && !officeChecking && !officeStatus?.Ready" :disabled="blocked" @click="checkOffice">重新检查 Office</button>
         <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
@@ -383,7 +413,7 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
         <span class="index">{{offset+i+1}}</span>
         <details class="file-path"><summary :title="row.Path">{{leaf(row.Path)}}</summary><p>{{row.Path}}</p></details>
         <small class="file-meta">{{row.Kind}} · {{row.Detail}} · {{size(row.Size)}}</small>
-        <div v-if="sourceReady && task.Count>1 && ['images','merge'].includes(active.id)" class="shifts">
+        <div v-if="sourceReady && task.Count>1 && ['images','merge','compare'].includes(active.id)" class="shifts">
           <button data-shift="-1" :aria-label="'上移 '+leaf(row.Path)" :disabled="blocked||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
           <button data-shift="1" :aria-label="'下移 '+leaf(row.Path)" :disabled="blocked||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
         </div>
@@ -394,8 +424,10 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
       <button :disabled="blocked||offset+100>=task.Count" @click="select(selected,offset+100)">下一页</button></div>
   </details>
 </main>
-<PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="editor=0"/>
-<PageNumbersPanel v-if="numberEditor" :id="numberEditor" @close="numberEditor=0"/>
+<DuplexMerge v-if="duplexEditor" :id="duplexEditor" @close="closeEditor('duplex')"/>
+<PageEditor v-if="editor" :id="editor" :images="active.id==='raster'" @close="closeEditor('pages')"/>
+<PageNumbersPanel v-if="numberEditor" :id="numberEditor" @close="closeEditor('numbers')"/>
+<PDFComparison v-if="comparison" :id="comparison" @close="closeEditor('compare')"/>
 </template>
 <style scoped>
 .appbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;padding:10px clamp(14px,3vw,38px);background:var(--paper);border-bottom:1px solid var(--edge)}
@@ -417,6 +449,7 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
 .batch-bar:not(:empty){margin-top:8px;min-width:0}.batch-name{max-width:100%;overflow-wrap:anywhere}.batch-bar label{min-width:0;max-width:100%}.batch-bar select{max-width:min(100%,340px)}
 .batch-bar button{min-height:30px;font-size:12px}.quiet-button{margin-left:auto;border-color:transparent;color:var(--muted)}
 .output-block{border-top:1px solid var(--edge);margin-top:16px;padding-top:12px}
+.tool-choice-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}.tool-choice-row .output-picker{min-width:0;max-width:100%}
 .output-picker{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:650}
 .output-picker select,.batch-bar select,.image-opts select,.image-opts input[type=number]{border:1px solid var(--edge);border-radius:7px;min-height:34px;padding:4px 8px;color:var(--ink);background:var(--paper);max-width:100%;font:inherit}
 .output-picker select{min-width:min(190px,100%)}.action-detail{margin-top:5px}.submit-line{margin-top:12px}.submit-line p{flex:1 1 190px;overflow-wrap:anywhere}.submit-line .primary{min-width:108px}
