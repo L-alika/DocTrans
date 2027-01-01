@@ -123,30 +123,51 @@ func (q *Queue) Export(id int, version string, edits []Edit, parent string) (res
 	if e != nil {
 		return Result{}, e
 	}
+	// Only remove our new directory if it is still empty. Another program may
+	// have put its own result there; a failed export must never erase it.
 	defer func() {
 		if res.Dir == "" {
-			os.RemoveAll(dir)
+			_ = os.Remove(dir)
 		}
 	}()
-	path := filepath.Join(dir, "pages.pdf")
-	f, e := os.Create(path)
+	size, e := publishPageProduct(dir, len(order), func(w io.Writer) error {
+		return api.Write(dst, w, conf)
+	})
 	if e != nil {
 		return Result{}, e
 	}
+	return Result{Dir: dir, Bytes: size, Pages: len(order)}, nil
+}
+
+// Write and validate a private same-directory file before its final name is
+// visible. publishNew is the project-wide no-replace operation on each OS.
+func publishPageProduct(dir string, expected int, write func(io.Writer) error) (int64, error) {
+	f, err := os.CreateTemp(dir, ".doctrans-pages-*")
+	if err != nil {
+		return 0, err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
 	defer f.Close()
-	if e = api.Write(dst, f, conf); e != nil {
-		return Result{}, e
+	if err = write(f); err != nil {
+		return 0, err
 	}
-	if e = f.Close(); e != nil {
-		return Result{}, e
+	if err = f.Sync(); err != nil {
+		return 0, err
 	}
-	n, e := api.PageCountFile(path)
-	if e != nil || n != len(order) {
-		return Result{}, errors.New("导出页数校验失败")
+	if err = f.Close(); err != nil {
+		return 0, err
 	}
-	info, e := os.Stat(path)
-	if e != nil {
-		return Result{}, e
+	n, err := api.PageCountFile(tmp)
+	if err != nil || n != expected {
+		return 0, errors.New("导出页数校验失败")
 	}
-	return Result{Dir: dir, Bytes: info.Size(), Pages: n}, nil
+	info, err := os.Stat(tmp)
+	if err != nil {
+		return 0, err
+	}
+	if err = publishNew(tmp, filepath.Join(dir, "pages.pdf")); err != nil {
+		return 0, fmt.Errorf("未能保存 pages.pdf，未覆盖已有文件：%w", err)
+	}
+	return info.Size(), nil
 }

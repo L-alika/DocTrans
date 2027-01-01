@@ -59,9 +59,9 @@ export type WatchRule = {
 }
 export type WatchRuleView = {Rule:WatchRule; Submitted:number; Done:number; Failed:number; ArchiveIssues:number}
 export type WatchHistory = {RuleID:string; RuleName:string; Path:string; Status:string; Message:string; At:string}
-export type FulltextStats = {Docs:number; Pages:number; Chars:number}
+export type FulltextStats = {Docs:number; Pages:number; Chars:number; UnverifiedDocs?:number}
 export type IndexResult = {Indexed:number; Skipped:number; Failed:number; Removed:number; Message:string; Errors:string[]|null}
-export type SearchHit = {Path:string; Name:string; Page:number; Snippet:string; MatchStart:number; MatchLength:number; Count:number}
+export type SearchHit = {Path:string; Name:string; Page:number; PageUnverified?:boolean; Snippet:string; MatchStart:number; MatchLength:number; Count:number}
 export type SearchResult = {Hits:SearchHit[]; Total:number; Message:string}
 export type LicenseStatus = {
   State:string; MachineCode:string; MacAddress:string; Version:string
@@ -79,7 +79,16 @@ export type MigrationReport = {
   SourceRoot:string; DryRun:boolean; Entries:MigrationEntry[]|null
   Copied:number; Skipped:number; Errors:number; Message:string
 }
+export type PresetOptions =
+  | {tool:'process'; image:ImageOptions} | {tool:'ocr'; ocr:OcrOptions}
+  | {tool:'ofd'; ofd:OfdOptions} | {tool:'office'; office:OfficeOptions}
+  | {tool:'table'; table:TableOptions} | {tool:'qc'; qc:QcOptions}
+export type ConversionPreset = PresetOptions & {name:string}
+export type PresetShelf = {items:ConversionPreset[]; state:'ready'|'backup'|'damaged'; revision:string}
+export type PresetAction = 'create'|'replace'|'remove'|'recover'
 interface Bridge {
+  ConversionPresets():Promise<PresetShelf>
+  ChangeConversionPreset(action:PresetAction,revision:string,preset:ConversionPreset|{name:string}):Promise<PresetShelf>
   LicenseStatus():Promise<LicenseStatus>
   ActivateLicense(code:string):Promise<LicenseStatus>
   ImportLicenseFile():Promise<LicenseStatus>

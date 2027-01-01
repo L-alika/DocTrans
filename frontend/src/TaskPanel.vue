@@ -109,15 +109,38 @@ async function ruleAction(fn:()=>Promise<unknown>,done?:string){
 }
 
 // ---- full-text search ----
+const indexing = ref(false)
+let searchRevision = 0
+function forgetHits(){
+  ++searchRevision
+  search.value = null
+}
 async function doSearch(){
-  if(!query.value.trim())return
-  try{search.value=await api.SearchFulltext(query.value);note.value=''}catch(e){fail(e)}
+  const term=query.value.trim(), revision=++searchRevision
+  search.value=null
+  if(!term || indexing.value)return
+  try{
+    const response=await api.SearchFulltext(term)
+    if(revision===searchRevision && term===query.value.trim()){
+      search.value=response
+      note.value=''
+    }
+  }catch(e){if(revision===searchRevision)fail(e)}
 }
 async function indexAction(fn:()=>Promise<{Message:string;Errors:string[]|null}>){
+  if(indexing.value)return
+  const previous=search.value ? query.value.trim() : ''
+  let refreshed=false
+  indexing.value=true
+  forgetHits()
+  result.value='';indexErrors.value=[];note.value=''
   try{
-    const r=await fn();result.value=r.Message;indexErrors.value=r.Errors||[];note.value=''
+    const r=await fn()
+    result.value=r.Message;indexErrors.value=r.Errors||[]
+    refreshed=true
   }catch(e){fail(e)}
-  await loadStats()
+  finally{await loadStats();indexing.value=false}
+  if(refreshed && !note.value && previous && previous===query.value.trim())await doSearch()
 }
 function snippetParts(hit:{Snippet:string;MatchStart:number;MatchLength:number}){
   const runes=[...hit.Snippet]
@@ -234,22 +257,23 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 </template>
 
 <h3>全文检索</h3>
-<p class="hint">索引双层 PDF/OFD 的文字层（本机索引，不上传）。任务新产物会自动入索引；也可以手动索引当前批次或整个文件夹。多个词以空格分隔表示同时命中，引号表示短语。</p>
-<p class="hint" v-if="stats">已索引 {{stats.Docs}} 个文件、{{stats.Pages}} 页、约 {{stats.Chars}} 字</p>
+<p class="hint">检索本机已建索引的 PDF / OFD 文字，不上传。新产物自动加入；原件替换后，请重新索引文件夹。目录离线时保留上次结果。空格表示同页同时命中，引号表示短语。</p>
+<p class="hint" v-if="stats">已索引 {{stats.Docs}} 个文件、{{stats.Pages}} 页、约 {{stats.Chars}} 字<span v-if="stats.UnverifiedDocs">；另有 {{stats.UnverifiedDocs}} 份旧快照的页数未核对，请重新索引。</span></p>
 <div class="row">
-<input v-model="query" placeholder="输入关键词，如 保管期限" @keyup.enter="doSearch" style="width:260px">
-<button class="primary" @click="doSearch">检索</button>
-<button :disabled="!taskReady" @click="indexAction(()=>api.IndexBatch(props.taskId))">索引当前批次</button>
-<button @click="indexAction(()=>api.IndexFolder())">索引文件夹</button>
-<button @click="indexAction(async()=>({Message:'清理失效条目 '+(await api.PruneFulltext())+' 个',Errors:null}))">清理失效</button>
-<button @click="indexAction(async()=>{await api.ClearFulltext();return{Message:'索引已清空',Errors:null}})">清空索引</button>
+<input v-model="query" aria-label="检索关键词" placeholder="输入关键词，如 保管期限" @input="forgetHits" @keyup.enter="doSearch" style="width:260px">
+<button class="primary" :disabled="indexing || !query.trim()" @click="doSearch">检索</button>
+<button :disabled="indexing || !taskReady" @click="indexAction(()=>api.IndexBatch(props.taskId))">索引当前批次</button>
+<button :disabled="indexing" @click="indexAction(()=>api.IndexFolder())">索引文件夹</button>
+<button :disabled="indexing" @click="indexAction(async()=>({Message:'清理失效条目 '+(await api.PruneFulltext())+' 个',Errors:null}))">清理失效</button>
+<button :disabled="indexing" @click="indexAction(async()=>{await api.ClearFulltext();return{Message:'索引已清空',Errors:null}})">清空索引</button>
 </div>
+<p v-if="indexing" class="hint" role="status">正在核实本机索引…</p>
 <ul v-if="indexErrors.length" class="issues"><li v-for="(s,i) in indexErrors" :key="i">{{s}}</li></ul>
 <template v-if="search">
-<p class="hint">{{search.Message}}{{search.Total>search.Hits.length?'（只显示前 '+search.Hits.length+' 处）':''}}</p>
+<p class="hint" role="status">索引结果：{{search.Message}}{{search.Total>search.Hits.length?'（只显示前 '+search.Hits.length+' 处）':''}}</p>
 <div v-for="(hit,i) in search.Hits" :key="i" class="hit">
-<b>{{hit.Name}}</b><span class="badge">{{hit.Page?'第 '+hit.Page+' 页':'文件名命中'}}</span>
-<span class="hint">本页命中 {{hit.Count}} 次</span>
+<b>{{hit.Name}}</b><span class="badge">{{hit.PageUnverified?'旧快照 · 页码待核对':hit.Page?'第 '+hit.Page+' 页':'文件名命中'}}</span>
+<span v-if="hit.Page" class="hint">本页命中 {{hit.Count}} 次</span>
 <p>{{snippetParts(hit).before}}<mark>{{snippetParts(hit).match}}</mark>{{snippetParts(hit).after}}</p>
 <p class="path hint">{{hit.Path}}</p>
 </div>

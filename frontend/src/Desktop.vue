@@ -3,6 +3,8 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { ArrowRightLeft, ChevronDown, ChevronUp, FolderOpen, Moon, Plus, Sun } from 'lucide-vue-next'
 import { desktop, type Task, type Row, type Settings, type ImageOptions, type OcrOptions, type OcrStatus, type OfdOptions, type OfficeOptions, type OfficeStatus, type QcOptions, type QcReport, type TableOptions, type BatchSpec } from './bridge'
 import { checkImageBatch, imageProblem, leaf, modes, recommend, toolGroups, tools, type Mode, type Tool } from './conversionDesk'
+import ConversionPresets from './ConversionPresets.vue'
+import type {ConversionPreset, PresetOptions} from './bridge'
 import ArchivePanel from './ArchivePanel.vue'
 import TaskPanel from './TaskPanel.vue'
 import ReleasePanel from './ReleasePanel.vue'
@@ -161,6 +163,33 @@ async function control(action:string){
   try {await api.Control(selected.value,action);resetFeedback();await refresh()}catch(e){fail(e)}finally{ordering.value=false}
 }
 async function clear(){try{await api.ClearCache();note.value='文件信息缓存已清理，原文件和记录保留。'}catch(e){fail(e)}}
+// A portable set of options, not a restored task. Files and the final action
+// stay under the user's control, and normal conversion guards still apply.
+const presetDraft = computed<PresetOptions | null>(() => {
+  if (!hasChoice.value) return null
+  switch(active.value.id) {
+    case 'process': return {tool:'process',image:{...imageOpts.value}}
+    case 'ocr': return {tool:'ocr',ocr:{...ocrOpts.value}}
+    case 'ofd': return {tool:'ofd',ofd:{...ofdOpts.value}}
+    case 'office': return {tool:'office',office:{...officeOpts.value}}
+    case 'table': return {tool:'table',table:{...tableOpts.value}}
+    case 'qc': return {tool:'qc',qc:{...qcOpts.value}}
+    default: return null
+  }
+})
+function applyPreset(p:ConversionPreset){
+  if(blocked.value)return
+  changeTool(p.tool)
+  switch(p.tool){
+    case 'process': imageOpts.value={...p.image};break
+    case 'ocr': ocrOpts.value={...p.ocr};break
+    case 'ofd': ofdOpts.value={...p.ofd};break
+    case 'office': officeOpts.value={...p.office};break
+    case 'table': tableOpts.value={...p.table};break
+    case 'qc': qcOpts.value={...p.qc};break
+  }
+  toolOptionsOpen.value=true
+}
 function batchSpec():BatchSpec{
   const id=active.value.id
   return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,ConvertOp:id,
@@ -318,6 +347,7 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
 <span class="hint">{{ocrHint}}</span>
 </div>
 </details>
+      <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
         <p id="process-hint">{{reason || (['pages','raster'].includes(active.id)?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
