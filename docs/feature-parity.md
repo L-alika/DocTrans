@@ -1,7 +1,9 @@
-# 功能对齐清单：Go 版 vs Java/Electron 版
+# 历史快照：第十一阶段功能对齐清单
+
+> **此表仅记录第十一阶段历史基线，不是当前功能数量、依赖状态或验收结论。** 后续 Go 已新增/改进页面工作流、整页渲染、扫描压缩、视觉比对、文字层、任务中心、交付核对和数据根保护等；具体能力和限制请查 [Go 用户说明](go-user-guide.md) 与 [桌面端说明](../desktop/README.md)。正式离线安装/升级/卸载仍受 [发行硬锁](../desktop/installer/README.md) 阻断。以下统计保留供历史对照，不据此选择当前安装或迁移。
 
 第十一阶段「替代旧版与收尾」逐项对照。基线：旧版 Java/Electron
-v1.3.0（`electron-app/package.json`，功能面取自根 `README.md`、
+v1.3.0（`electron-app/package.json`，功能面取自当时的[旧版系统说明](legacy-product-guide.md)、
 `CHANGELOG.md`、`electron-app/src/index.html` 页签、
 `doctrans-pdf` 全部控制器与 `docs/` 各说明书）；Go 版为
 `desktop/` + `frontend/src/Desktop.vue` 工具集（第一至第十阶段）。

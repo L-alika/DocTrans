@@ -1,34 +1,54 @@
 # 档通 DocTrans 说明书索引
 
-面向使用者与维护者的文档汇总。功能说明书随对应功能维护，改功能时同步改这里
-链接的文档；新增说明书时在本表和根目录 `README.md` 的索引中各加一行。
+当前主维护方向为 **Go + Vue 3 + Wails 的 Windows x64 桌面端**，正式离线发行仍被阻断。本索引区分当前说明、验收约束和旧 Java/Electron 历史资料；旧版命令不用于 Go 版。
 
-[Windows 打包手册](windows-packaging.md) · 复用已有目录、首次构建与故障排查
+## 当前用户说明
 
-## 功能说明书
+| 文档 | 用途 |
+| --- | --- |
+| [Go 版用户说明书](go-user-guide.md) | 安装候选状态、选文件、三种模式、任务中心、授权、组件与已知限制 |
+| [Go 桌面端说明](../desktop/README.md) | 实际工具参数、操作流程、组件布局、开发构建 |
+| [本地转换方案](desktop-conversion-presets.md) | 保存和复用经过校验的工具参数 |
+| [PDF 页码](desktop-page-numbers.md) | 预览、范围和连续页脚编号 |
+| [扫描 PDF 压缩](scan-pdf-compression.md) | 结构优化与受限的扫描图像有损压缩 |
+| [PDF 视觉对比](pdf-visual-comparison.md) | 静态可见差异核对，不等于全文一致性校验 |
+| [文字层核对](desktop-text-review.md) | 查看已有 PDF/OFD 文字，不重新 OCR |
+| [交付核对清单](task-delivery-manifest.md) | 核对当前批次产物与回执 |
+| [安全退出](desktop-safe-exit.md) | 停止新任务、等待后台工作和保存任务状态 |
 
-| 文档 | 内容 | 入口 |
-|------|------|------|
-| [文档预览](document-preview.md) | PDF/Office 预览路径、DOCX 分页渲染与布局 | 文档管理预览 |
-| [转换前质检](preflight-qc.md) | DPI/空白/模糊等检测项、默认阈值、报告 | Electron 页签 |
-| [OCR 校对台](ocr-proofreading.md) | 逐行校对、低置信度标色、重建双层 PDF、数据文件 | 校对页 |
-| [档案元数据模板](metadata-templates.md) | 模板字段、批量套用/著录、目录导入导出 | 元数据页 |
-| [PDF 工具箱](pdf-toolbox.md) | 压缩/加密解密/水印/页码/书签/页面操作参数 | Electron 页签 |
-| [全文检索](fulltext-search.md) | Lucene 本地索引（默认）、ES 可选后端、查询语法 | 搜索页、Electron 页签 |
-| [文件夹监控](folder-watch.md) | 监控规则、稳定检测、去重、处置与退避重试 | Electron 页签 |
-| [OFD 输出](ofd-export.md) | 输入/模式矩阵、文本层来源、产物校验、失败行为 | 转换输出模式 |
-| [表格识别转 Excel](table-ocr.md) | 行框聚类、可编辑预览、xlsx/CSV 导出与限制 | 表格识别页、Electron 页签 |
-| [授权说明书](license-guide.md) | ECDSA 签名原理、发码、公钥注入、旧码过渡与关闭 legacy | 激活页、发码工具 |
-| [Go 版用户说明书](go-user-guide.md) | Go 桌面端全部工具、组件放置、授权、任务中心与已知限制 | Go 版桌面端 |
-| [功能对齐清单](feature-parity.md) | Go 版 vs Java/Electron 版逐项对齐状态与关键缺口 | 切换决策 |
-| [回滚方案](rollback.md) | Go 版出问题退回旧版的步骤、数据与授权兼容 | 发布/运维 |
+## 当前维护者说明
 
-## 维护者文档
+| 文档 | 用途 |
+| --- | --- |
+| [项目 README](../README.md) | 当前版本定位、真实开发入口和发行限制 |
+| [Go 版发布流程（有阻断）](release-process.md) | 版本注入、许可、签名、未来正式离线验收 |
+| [安装器只读预检与发行硬锁](../desktop/installer/README.md) | 载荷与批准清单，当前禁止正式打包 |
+| [私有版本槽与升级事务](../desktop/internal/installplan/README.md) | 合成回归，非正式 Windows 安装器 |
+| [稳定数据根与启动互斥](../desktop/internal/datadir/README.md) | 应用侧绑定、旧数据防丢和剩余适配缺口 |
+| [PDFium 与包装层许可记录](third-party/pdf-render/README.md) | 锁定原文、链接清单/再分发未决项 |
+| [开发候选数据保全与回滚边界](rollback.md) | 不覆盖真实目录，不跨版直接复制持久状态 |
+| [Go 离线发码工具](../tools/license-issuer/README.md) | 授权方本机签发与密钥保管，不在用户机或 CI 执行 |
+| [CHANGELOG](../CHANGELOG.md) | 历史与未发布变更 |
+
+## 历史资料：旧 Java/Electron 版及旧对齐记录
+
+以下资料保留供旧版兼容性和实现对照，包含曾使用的 Web 界面、Lucene/ES、旧授权和旧打包路径。**不代表当前 Go 功能状态，也不是可执行的当前安装、升级、迁移或发版教程。** 不执行旧命令或覆盖现有用户数据；当前操作以本页上半部分为准。
 
 | 文档 | 内容 |
-|------|------|
-| [依赖审查](dependency-review.md) | 各 pom/package.json 依赖版本、风险分级与升级优先级 |
-| [发布清单](release-checklist.md) | 发版前版本同步、授权密钥、实机验证与 tag 步骤 |
-| [../CHANGELOG.md](../CHANGELOG.md) | 版本变更记录（按 PR 归纳） |
-| [../README.md](../README.md) | 软件简介、功能清单、安装/卸载与发布说明 |
-| [user-guide.md](user-guide.md) | 使用者操作手册（v1.0 基线；新功能以本索引的说明书为准） |
+| --- | --- |
+| [旧版系统说明](legacy-product-guide.md) | 原 v1.3.0 根 README 的历史说明 |
+| [旧版 Windows 打包手册](windows-packaging.md) | Maven/Electron 打包及旧版故障排查 |
+| [旧版发布清单](release-checklist.md) | 历史版本、tag 与 CI 流程，不用于当前发行 |
+| [旧版用户操作手册](user-guide.md) | v1.0 基线 |
+| [文档预览](document-preview.md) | 旧 PDF/Office 预览路径与布局 |
+| [转换前质检](preflight-qc.md) | 早期检测项及阈值；当前 Go 参数参照桌面说明 |
+| [OCR 校对台](ocr-proofreading.md) | 旧 OCR 校对与文字层重建 |
+| [档案元数据模板](metadata-templates.md) | 旧模板字段和著录 |
+| [PDF 工具箱](pdf-toolbox.md) | 旧工具、参数与限制 |
+| [全文检索](fulltext-search.md) | 旧 Lucene/ES 检索 |
+| [文件夹监控](folder-watch.md) | 旧监控与处置规则 |
+| [OFD 输出](ofd-export.md) | 早期输入/模式和校验说明 |
+| [表格识别](table-ocr.md) | 早期表格聚类与预览说明 |
+| [授权说明](license-guide.md) | 签名与旧码历史；当前激活及发码入口以 Go 说明为准 |
+| [依赖审查](dependency-review.md) | 旧 pom/package.json 依赖审查 |
+| [功能对齐快照](feature-parity.md) | 第十一阶段历史对照，非当前功能或发行验收结论 |
