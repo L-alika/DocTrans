@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -62,24 +63,12 @@ var ocrModelFiles = []struct {
 	{"v4", "ch_PP-OCRv4_det_infer.onnx", "ch_PP-OCRv4_rec_infer.onnx"},
 }
 
-func isLFSPointers(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	head := make([]byte, 64)
-	n, _ := f.Read(head)
-	return bytes.Contains(head[:n], []byte("git-lfs"))
-}
-
 func modelVersionIn(dir string) string {
 	for _, m := range ocrModelFiles {
 		ok := true
 		for _, name := range []string{m.Det, m.Rec} {
 			p := filepath.Join(dir, name)
-			info, err := os.Stat(p)
-			if err != nil || info.Size() < 1024 || isLFSPointers(p) {
+			if componentFileIssue(p, 1024) != nil {
 				ok = false
 				break
 			}
@@ -111,8 +100,9 @@ func firstExisting(candidates []string) string {
 	return ""
 }
 
-// OcrStatus reports whether the OCR component is usable, for the UI to
-// show a clear message instead of failing mid-batch.
+// OcrStatus reports required file availability; Ready is only preflight
+// eligibility, not proof the OCR engine can initialize. The diagnostic and
+// the real resident service verify initialization separately.
 type OcrStatus struct {
 	Ready        bool
 	ModelVersion string
@@ -120,7 +110,9 @@ type OcrStatus struct {
 }
 
 func ocrComponentPaths() (python, script, modelDir, version string, searched []string) {
-	base := exeDir()
+	return ocrComponentPathsAt(exeDir())
+}
+func ocrComponentPathsAt(base string) (python, script, modelDir, version string, searched []string) {
 	python = os.Getenv("DOCTRANS_OCR_PYTHON")
 	if python == "" {
 		python = firstExisting([]string{
@@ -162,29 +154,18 @@ func ocrComponentPaths() (python, script, modelDir, version string, searched []s
 	return
 }
 
-func CheckOcr() OcrStatus {
-	python, script, _, version, searched := ocrComponentPaths()
-	switch {
-	case script == "":
-		return OcrStatus{Message: "未找到 OCR 组件（rapidocr_service.py），请确认 ocr 文件夹与程序在同一目录"}
-	case python == "":
-		return OcrStatus{Message: "未找到 Python 运行时，OCR 组件无法启动"}
-	case version == "":
-		return OcrStatus{Message: "OCR 模型缺失或为 Git LFS 指针文件（已查找：" + strings.Join(searched, "；") + "），请放入完整的 PP-OCR 模型"}
-	}
-	return OcrStatus{Ready: true, ModelVersion: version,
-		Message: "PP-OCR " + version + " 模型就绪"}
-}
+func CheckOcr() OcrStatus { return inspectOCR(exeDir()).status() }
 
 // ---- resident RapidOCR service client (scripts/rapidocr_service.py) ----
 
 type residentEngine struct {
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout *bufio.Reader
-	seq    int
-	closed bool
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	stdout  *bufio.Reader
+	seq     int
+	closed  bool
+	release func()
 }
 
 type ocrRequest struct {
@@ -194,10 +175,13 @@ type ocrRequest struct {
 }
 
 type ocrResponse struct {
-	ID    string `json:"id"`
-	OK    bool   `json:"ok"`
-	Error string `json:"error"`
-	Pages [][]struct {
+	ID                string `json:"id"`
+	OK                bool   `json:"ok"`
+	Error             string `json:"error"`
+	Status            string `json:"status"`
+	ModelVersion      string `json:"model_version"`
+	EngineInitialized bool   `json:"engine_initialized"`
+	Pages             [][]struct {
 		Text       string       `json:"text"`
 		TextRegion [][2]float64 `json:"text_region"`
 		Confidence *float64     `json:"confidence"`
@@ -208,40 +192,89 @@ type ocrResponse struct {
 // It fails with a clear message when the component or models are absent;
 // it never pretends OCR is available.
 func StartOcrEngine() (OcrEngine, error) {
-	if st := CheckOcr(); !st.Ready {
+	return startOcrEngine(inspectOCR(exeDir()), ocrLaunchTimeout)
+}
+func startOcrEngine(r ocrResolved, timeout time.Duration) (OcrEngine, error) {
+	if st := r.status(); !st.Ready {
 		return nil, errors.New(st.Message)
 	}
-	python, script, modelDir, version, _ := ocrComponentPaths()
-	// The line protocol is UTF-8 JSON, not the Windows console/codepage.
-	// -X utf8 also handles the embedded Python runtime in isolated mode.
-	// Override these variables only for the OCR child, never system-wide.
-	cmd := exec.Command(python, "-X", "utf8", script)
-	cmd.Env = append(os.Environ(),
-		"PYTHONUTF8=1",
-		"PYTHONIOENCODING=utf-8:strict",
-		"RAPIDOCR_MODEL_DIR="+modelDir,
-		"RAPIDOCR_MODEL_VERSION="+version)
-	cmd.Dir = filepath.Dir(script)
+	if !reserveResidentOCR() {
+		return nil, errors.New("OCR 正在进行组件自检或其它处理，请稍后继续")
+	}
+	owned := true
+	defer func() {
+		if owned {
+			releaseResidentOCR()
+		}
+	}()
+	cmd := exec.Command(r.python, "-B", "-X", "utf8", r.script)
+	quietComponentProcess(cmd)
+	cmd.Env = offlineOCREnv(r)
+	cmd.Dir = filepath.Dir(r.script)
+	cmd.WaitDelay = 2 * time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stdin.Close()
 		return nil, err
 	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("启动 OCR 服务失败：%w", err)
+	if err = cmd.Start(); err != nil {
+		stdin.Close()
+		stdout.Close()
+		return nil, fmt.Errorf("OCR 服务启动失败：%w。%s", err, privateRepair)
 	}
 	e := &residentEngine{cmd: cmd, stdin: stdin, stdout: bufio.NewReader(stdout)}
-	if _, err := e.call(ocrRequest{Action: "ping"}); err != nil {
-		e.Close()
-		return nil, fmt.Errorf("OCR 服务无响应（请确认已安装 rapidocr_onnxruntime）：%w", err)
+	type startReply struct {
+		status *ocrResponse
+		err    error
 	}
+	done := make(chan startReply, 1)
+	go func() { p, err := e.call(ocrRequest{Action: "ping"}); done <- startReply{p, err} }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case res := <-done:
+		if res.err != nil || res.status == nil || res.status.Status != "ready" || !res.status.EngineInitialized || res.status.ModelVersion != r.version {
+			e.Close()
+			if res.err == nil {
+				res.err = errors.New("OCR 初始化状态或模型版本未核实")
+			}
+			return nil, fmt.Errorf("OCR 服务初始化未通过：%w。%s", res.err, privateRepair)
+		}
+	case <-timer.C:
+		// Close both pipes and stop this exact child before releasing the
+		// engine reservation. Close() must not wait on call's locked reader.
+		cmd.Process.Kill()
+		stdin.Close()
+		stdout.Close()
+		<-done
+		e.Close()
+		return nil, errors.New("OCR 服务初始化超时；本次未确认可用。" + privateRepair)
+	}
+	e.release = releaseResidentOCR
+	owned = false
 	return e, nil
 }
 
+func readOCRReplyLine(r *bufio.Reader) ([]byte, error) {
+	const limit = 32 << 20
+	var b bytes.Buffer
+	for {
+		x, e := r.ReadSlice('\n')
+		if len(x) > limit-b.Len() {
+			return nil, errors.New("OCR 服务响应过大")
+		}
+		b.Write(x)
+		if e == bufio.ErrBufferFull {
+			continue
+		}
+		return b.Bytes(), e
+	}
+}
 func (e *residentEngine) call(req ocrRequest) (*ocrResponse, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -254,7 +287,7 @@ func (e *residentEngine) call(req ocrRequest) (*ocrResponse, error) {
 	if _, err := e.stdin.Write(append(data, '\n')); err != nil {
 		return nil, err
 	}
-	line, err := e.stdout.ReadBytes('\n')
+	line, err := readOCRReplyLine(e.stdout)
 	if err != nil {
 		return nil, fmt.Errorf("OCR 服务中断：%w", err)
 	}
@@ -307,9 +340,13 @@ func (e *residentEngine) Close() {
 	}
 	e.closed = true
 	e.stdin.Close()
-	if e.cmd.Process != nil {
+	if e.cmd != nil && e.cmd.Process != nil {
 		e.cmd.Process.Kill()
 		e.cmd.Wait()
+	}
+	if e.release != nil {
+		e.release()
+		e.release = nil
 	}
 }
 

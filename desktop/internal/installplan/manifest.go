@@ -29,6 +29,11 @@ type Manifest struct {
 
 var versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$`)
 var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+// ValidIdentity checks only the canonical syntax of Receipt.InstallID and
+// Receipt.Slot. It does not authenticate any receipt, file, or installation.
+func ValidIdentity(id string) bool { return idPattern.MatchString(id) }
+
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9_.() -]{1,100}$`)
 var devicePattern = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])($|\.)`)

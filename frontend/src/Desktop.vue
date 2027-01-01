@@ -49,7 +49,7 @@ const task = computed(() => tasks.value.find(t => t.ID === selected.value))
 const recommended = computed(() => recommend(pref.value.Mode, task.value))
 const active = computed(() => tools.find(t => t.id === (manual.value || recommended.value)) || tools[0])
 const sourceReady = computed(() => !!task.value && task.value.Status === 'done' && task.value.Count > 0)
-const busy = ref(false), picking = ref(false), ordering = ref(false), blocked = computed(() => busy.value || picking.value || ordering.value)
+const busy = ref(false), picking = ref(false), ordering = ref(false), runtimeChecking=ref(false), blocked = computed(() => busy.value || picking.value || ordering.value || runtimeChecking.value)
 const note = ref(''), result = ref(''), resultDir = ref(''), progress = ref('')
 const pageError = ref(false), pageBusy = ref(false)
 const modeDetail = computed(() => modes.find(m => m.id === pref.value.Mode)?.detail)
@@ -69,18 +69,47 @@ const mainView = ref<HTMLElement>(), filesElement = ref<HTMLOListElement>(), too
 const needsOffice = computed(() => view.value === 'convert' && active.value.id === 'office')
 const needsOcr = computed(() => view.value === 'convert' && (['ocr','table'].includes(active.value.id) ||
   (active.value.id === 'ofd' && ofdOpts.value.Mode === 'double') || (needsOffice.value && officeOpts.value.Output === 'ofd-double')))
+// A previous component query can still be returning after the user leaves
+// and re-enters this tool (e.g. after repairing a portable component). Invalidate
+// its observation on departure; serialize a fresh query instead of overlapping
+// probes or displaying a stale positive result.
+let healthAlive=true,ocrRevision=0,officeRevision=0
 async function checkOcr(){
+  if(!healthAlive||!needsOcr.value)return
+  ++ocrRevision;ocrError.value='';ocrStatus.value=null
   if(ocrChecking.value)return
-  ocrChecking.value=true; ocrError.value=''; ocrStatus.value=null
-  try { ocrStatus.value=await api.OcrStatus() } catch { ocrError.value='无法读取 OCR 组件状态。' } finally { ocrChecking.value=false }
+  ocrChecking.value=true
+  try{
+    let request:number
+    do{
+      request=ocrRevision
+      try{const r=await api.OcrStatus();if(healthAlive&&needsOcr.value&&request===ocrRevision)ocrStatus.value=r}
+      catch{if(healthAlive&&needsOcr.value&&request===ocrRevision)ocrError.value='无法读取 OCR 组件状态。'}
+    }while(healthAlive&&needsOcr.value&&request!==ocrRevision)
+  }finally{ocrChecking.value=false}
 }
 async function checkOffice(){
+  if(!healthAlive||!needsOffice.value)return
+  ++officeRevision;officeError.value='';officeStatus.value=null
   if(officeChecking.value)return
-  officeChecking.value=true; officeError.value=''; officeStatus.value=null
-  try { officeStatus.value=await api.OfficeStatus() } catch { officeError.value='无法读取 Office 组件状态。' } finally { officeChecking.value=false }
+  officeChecking.value=true
+  try{
+    let request:number
+    do{
+      request=officeRevision
+      try{const r=await api.OfficeStatus();if(healthAlive&&needsOffice.value&&request===officeRevision)officeStatus.value=r}
+      catch{if(healthAlive&&needsOffice.value&&request===officeRevision)officeError.value='无法读取 Office 组件状态。'}
+    }while(healthAlive&&needsOffice.value&&request!==officeRevision)
+  }finally{officeChecking.value=false}
 }
-watch(needsOcr,on=>{if(on && !ocrStatus.value && !ocrError.value)void checkOcr()},{immediate:true})
-watch(needsOffice,on=>{if(on && !officeStatus.value && !officeError.value)void checkOffice()},{immediate:true})
+watch(needsOcr,on=>{
+  if(on)void checkOcr()
+  else{++ocrRevision;ocrStatus.value=null;ocrError.value=''}
+},{immediate:true})
+watch(needsOffice,on=>{
+  if(on)void checkOffice()
+  else{++officeRevision;officeStatus.value=null;officeError.value=''}
+},{immediate:true})
 const ocrHint = computed(() => ocrError.value || ocrStatus.value?.Message || (ocrChecking.value ? '正在检查 OCR 组件…' : '无法确定 OCR 组件状态。'))
 const officeHint = computed(() => officeError.value || officeStatus.value?.Message || (officeChecking.value ? '正在检查 Office 组件…' : '无法确定 Office 组件状态。'))
 const reason = computed(() => {
@@ -255,7 +284,7 @@ async function convert(){
       resultDir.value=receipt.OutputDir
       await navigate('tasks',true)
     }
-  }catch(e){fail(e)}finally{busy.value=false;progress.value=''}
+  }catch(e){fail(e);if(needsOcr.value)void checkOcr();if(needsOffice.value)void checkOffice()}finally{busy.value=false;progress.value=''}
 }
 async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
 onMounted(async()=>{
@@ -270,7 +299,7 @@ onMounted(async()=>{
   void refresh()
   try{update(await api.Settings())}catch(e){fail(e)}finally{ready.value=true}
 })
-onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision;clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
+onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.removeEventListener('keydown',openShortcut);++revision;clearInterval(timer);stopStep?.();stopDrop?.();stopError?.();window.runtime?.OnFileDropOff()})
 </script>
 <template>
 <header class="appbar">
@@ -396,9 +425,9 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
       <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button ref="convertButton" class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
-        <p id="process-hint">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}</p>
-        <button v-if="needsOcr && !ocrChecking && !ocrStatus?.Ready" :disabled="blocked" @click="checkOcr">重新检查 OCR</button>
-        <button v-if="needsOffice && !officeChecking && !officeStatus?.Ready" :disabled="blocked" @click="checkOffice">重新检查 Office</button>
+        <p id="process-hint">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}<template v-if="!reason && needsOcr && ocrStatus?.Ready"> OCR 文件已检查，实际处理时验证引擎。</template></p>
+        <button v-if="needsOcr" :disabled="blocked||ocrChecking" @click="checkOcr">重新检查 OCR</button>
+        <button v-if="needsOffice" :disabled="blocked||officeChecking" @click="checkOffice">重新检查 Office</button>
         <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
         <button v-if="busy && active.id==='qc'" @click="cancelProcess">取消质检</button>
         <button v-if="hasChoice&&active.id==='optimize'" ref="scanCompressButton" :disabled="blocked||!!reason||modalActive" @click="openScanCompression">扫描图像压缩（有损）</button>
@@ -416,8 +445,8 @@ onUnmounted(()=>{document.removeEventListener('keydown',openShortcut);++revision
   </div>
   <div v-if="view==='archive'" class="sheet panel"><ArchivePanel :task-id="selected" :task-ready="sourceReady" :busy="busy" @busy="busy=$event"/></div>
   <div v-if="view==='tasks'" class="sheet panel"><TaskPanel :task-id="selected" :task-ready="sourceReady"/></div>
-  <div v-if="view==='release'" class="sheet panel"><ReleasePanel/><div class="maintenance">
-    <span>文件信息缓存</span><button @click="clear">清理缓存</button>
+  <div v-if="view==='release'" class="sheet panel"><ReleasePanel @health-checking="runtimeChecking=$event"/><div class="maintenance">
+    <span>文件信息缓存</span><button :disabled="blocked" @click="clear">清理缓存</button>
   </div></div>
   <details v-if="view==='convert' && task && task.Count" :key="task.ID" class="sheet files" :open="task.Count<=6">
     <summary>文件清单 <small>{{task.Count}} 个文件</small></summary>

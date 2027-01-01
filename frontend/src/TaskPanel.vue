@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import {computed,onMounted,onUnmounted,ref} from 'vue'
+import {computed,defineAsyncComponent,nextTick,onMounted,onUnmounted,ref} from 'vue'
+import {deliveryBytes} from './taskDelivery'
+const TaskDeliveryDialog=defineAsyncComponent(()=>import('./TaskDeliveryDialog.vue'))
 import {desktop,type BatchSpec,type BatchTask,type WatchRule,type WatchRuleView,type WatchHistory,type FulltextStats,type SearchResult} from './bridge'
 const props = defineProps<{taskId:number; taskReady:boolean}>()
 const api = desktop!
 const note = ref(''), result = ref('')
 const tasks = ref<BatchTask[]>([])
+const deliveryId=ref('')
+let deliveryTrigger:HTMLButtonElement|undefined
+function openDelivery(id:string,event:MouseEvent){
+ if(deliveryId.value)return
+ deliveryTrigger=event.currentTarget instanceof HTMLButtonElement?event.currentTarget:undefined
+ deliveryId.value=id
+}
+async function closeDelivery(){deliveryId.value='';await nextTick();if(deliveryTrigger?.isConnected)deliveryTrigger.focus({preventScroll:true});deliveryTrigger=undefined}
 const expanded = ref('')
 const failedOnly = ref(false)
 function toggleFiles(id:string){
@@ -168,7 +178,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <div v-for="t in tasks" :key="t.ID" class="card">
 <div class="row">
 <b>{{t.Name}}</b><span class="badge">{{taskLabels[t.Status]}}</span>
-<span>成功 {{t.Done}} · 失败 {{t.Failed}} · 待处理 {{t.Pending+t.Running}} / 共 {{t.Items.length}}</span>
+<span v-if="t.WholeOutcome==='no-gain'">无收益，未生成副本（{{t.Items.length}} 个原件）</span><span v-else>处理完成 {{t.Done}} · 失败 {{t.Failed}} · 待处理 {{t.Pending+t.Running}} / 共 {{t.Items.length}}</span>
 <span class="hint">{{t.CreatedAt}}{{t.Source.startsWith('watch:')?' · 文件夹监控':''}}</span>
 </div>
 <div class="bar"><i :style="{width:(t.Items.length?Math.round((t.Done+t.Failed)*100/t.Items.length):0)+'%'}"></i></div>
@@ -180,6 +190,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <button v-if="['running','queued','paused'].includes(t.Status)" @click="control(t.ID,'cancel')">取消</button>
 <button v-if="!['running','queued','archived'].includes(t.Status)" @click="control(t.ID,'delete')">删除记录</button>
 <button @click="toggleFiles(t.ID)">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
+<button :disabled="['queued','running'].includes(t.Status)||!t.Items.length" @click="openDelivery(t.ID,$event)">核对并导出交付清单</button>
 <span class="hint">{{t.OutputDir}}</span>
 </div>
 <template v-if="expanded===t.ID">
@@ -190,11 +201,16 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <table v-if="visibleFiles.length" class="grid files"><thead><tr><th>文件</th><th>状态</th><th>尝试</th><th>产物 / 错误</th><th>操作</th></tr></thead>
 <tbody><tr v-for="{item,index} in visibleFiles" :key="item.Path+index">
 <td :title="item.Path">{{item.Name}}<div v-if="item.Status==='failed'" class="hint">{{item.Path}}</div></td>
-<td>{{itemLabels[item.Status]}}</td><td>{{item.Attempts}} 次</td>
-<td class="path">{{item.Status==='failed'?item.Error:item.OutputPath}}
+<td>{{t.WholeOutcome==='no-gain'&&item.Status==='done'?'无收益跳过':itemLabels[item.Status]}}</td><td>{{item.Attempts}} 次</td>
+<td class="path">{{item.Status==='failed'?item.Error:t.WholeOutcome==='no-gain'?'未生成副本':t.Products?.length?'整批共享产物见下方':item.OutputPath}}
 <div v-if="retryError?.id===t.ID&&retryError.index===index&&!['done','running'].includes(item.Status)" role="alert">重试未提交：{{retryError.message}}</div></td>
 <td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" @click="retryItem(t.ID,index)">重试此文件</button></td>
 </tr></tbody></table>
+<div v-if="t.Products?.length" class="batch-products" aria-label="整批产物记录">
+ <b>整批产物记录 · {{t.Products.length}} 件（不按原件重复计算）</b>
+ <p class="hint">历史路径，不代表文件现在仍存在；可核对并导出交付清单。</p>
+ <p v-for="product in t.Products" :key="product.Path" class="path"><strong>{{product.Name}}</strong> · {{product.Pages}} 页 · {{deliveryBytes(product.Bytes)}}<br><span class="location">{{product.Path}}</span></p>
+</div>
 <template v-if="previewItem&&previewItem.Preview">
 <b>表格预览：{{previewItem.Name}}</b>
 <div v-for="sheet in previewItem.Preview" :key="sheet.Name" class="preview-scroll" tabindex="0" role="region" :aria-label="'表格预览 '+sheet.Name">
@@ -278,10 +294,12 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <p class="path hint">{{hit.Path}}</p>
 </div>
 </template>
+<TaskDeliveryDialog v-if="deliveryId" :id="deliveryId" @close="closeDelivery"/>
 </div>
 </template>
 <style scoped>
 .panel{margin-top:16px;font-size:13px;text-align:left}
+.batch-products{border:1px solid var(--border,#ccc);border-radius:8px;padding:9px;margin:10px 0}.batch-products p{margin:6px 0}.location{user-select:text;overflow-wrap:anywhere}
 .panel h3{margin:20px 0 8px;font-size:15px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
 .opts{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:8px 0}

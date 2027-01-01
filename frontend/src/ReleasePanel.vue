@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import {onMounted,ref} from 'vue'
+import {onMounted,ref,computed} from 'vue'
+import RuntimeHealthPanel from './RuntimeHealthPanel.vue'
 import {desktop,type LicenseStatus,type UpdateInfo,type LegacyCandidate,type MigrationReport} from './bridge'
 const api=desktop!
-const note=ref(''), busy=ref(false)
+const emit=defineEmits<{'health-checking':[value:boolean]}>()
+const note=ref(''), busy=ref(false),healthChecking=ref(false)
+const disabled=computed(()=>busy.value||healthChecking.value)
+function healthState(value:boolean){healthChecking.value=value;emit('health-checking',value)}
 const license=ref<LicenseStatus|null>(null)
 const code=ref('')
 const updateUrl=ref('')
@@ -68,6 +72,7 @@ onMounted(load)
 </script>
 <template>
 <div class="release">
+<RuntimeHealthPanel :disabled="busy" @checking="healthState"/>
 <p v-if="note" role="status" class="path">{{note}}</p>
 <section>
 <h3>授权</h3>
@@ -79,22 +84,22 @@ onMounted(load)
 <span v-if="license.MacAddress" class="hint">本机 MAC {{license.MacAddress}}（旧版按 MAC 发的码同样可激活）</span></p>
 <p v-if="license.Features&&license.Features.length" class="hint">功能范围：{{license.Features.join('、')}}</p>
 </template>
-<textarea v-model="code" rows="3" placeholder="粘贴管理员发给你的授权码（V2. 开头，整段粘贴）" :disabled="busy"></textarea>
+<textarea v-model="code" rows="3" placeholder="粘贴管理员发给你的授权码（V2. 开头，整段粘贴）" :disabled="disabled"></textarea>
 <div class="actions">
-<button class="primary" :disabled="busy" @click="activate">激活</button>
-<button :disabled="busy" @click="importFile">从授权文件导入</button>
-<button :disabled="busy" @click="deactivate">解绑本机授权</button>
+<button class="primary" :disabled="disabled" @click="activate">激活</button>
+<button :disabled="disabled" @click="importFile">从授权文件导入</button>
+<button :disabled="disabled" @click="deactivate">解绑本机授权</button>
 </div>
 <p class="hint">试用期 30 天功能不受限；试用结束后新的批量转换需要授权，已有数据、著录与检索始终可用，不会锁死数据。</p>
 </section>
 <section>
 <h3>检查更新</h3>
 <label class="url">更新源（update.json 的 HTTPS 地址，发布方提供）
-<input v-model="updateUrl" placeholder="https://…/update.json" :disabled="busy"></label>
+<input v-model="updateUrl" placeholder="https://…/update.json" :disabled="disabled"></label>
 <div class="actions">
-<button :disabled="busy" @click="saveUpdateUrl">保存更新源</button>
-<button class="primary" :disabled="busy" @click="checkUpdate">检查更新</button>
-<button v-if="update&&update.HasUpdate" :disabled="busy" @click="downloadUpdate">下载 {{update.LatestVersion}} 安装包</button>
+<button :disabled="disabled" @click="saveUpdateUrl">保存更新源</button>
+<button class="primary" :disabled="disabled" @click="checkUpdate">检查更新</button>
+<button v-if="update&&update.HasUpdate" :disabled="disabled" @click="downloadUpdate">下载 {{update.LatestVersion}} 安装包</button>
 </div>
 <template v-if="update">
 <p>{{update.Message}}</p>
@@ -108,14 +113,14 @@ onMounted(load)
 <template v-if="candidates.length">
 <div v-for="c in candidates" :key="c.Path" class="candidate">
 <span><code>{{c.Path}}</code><small>{{c.Found.join('、')}}</small></span>
-<button :disabled="busy" @click="migrate(c.Path,true)">预览</button>
+<button :disabled="disabled" @click="migrate(c.Path,true)">预览</button>
 
 </div>
 </template>
 <p v-else class="hint">未自动探测到旧版数据目录，可手动选择旧安装目录的 data 文件夹或用户目录下的 .pdfutil。</p>
 <div class="actions">
-<button :disabled="busy" @click="migrate('',true)">选择旧版目录预览</button>
-<button :disabled="busy" @click="migrate('',false)">选择旧版目录迁移</button>
+<button :disabled="disabled" @click="migrate('',true)">选择旧版目录预览</button>
+<button :disabled="disabled" @click="migrate('',false)">选择旧版目录迁移</button>
 </div>
 <template v-if="migration&&migration.Entries&&migration.Entries.length">
 <p>{{migration.Message}}</p>

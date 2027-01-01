@@ -87,9 +87,8 @@ _model_version = None
 def _is_lfs_pointer(path):
     """Git LFS 指针文件不是真模型，视为文件缺失。"""
     try:
-        if path.stat().st_size >= 1024:
-            return False
-        return b"git-lfs" in path.read_bytes()[:64]
+        with path.open("rb") as handle:
+            return b"git-lfs" in handle.read(128)
     except OSError:
         return False
 
@@ -108,8 +107,12 @@ def _version_model_files(version):
 
 
 def _version_available(version):
-    return all(f.exists() and not _is_lfs_pointer(f)
-               for f in _version_model_files(version))
+    try:
+        return all(f.is_file() and f.stat().st_size >= 1024
+                   and not _is_lfs_pointer(f)
+                   for f in _version_model_files(version))
+    except OSError:
+        return False
 
 
 def detect_model_version():
@@ -181,35 +184,26 @@ def get_model_paths(version=None):
 
 
 def check_models():
-    """检查模型文件是否存在"""
+    """核对将显式传给本地引擎的全部模型/字典；不下载或替换。"""
     version = detect_model_version()
-    paths = get_model_paths(version)
-    
     missing = []
-    for key, path in paths.items():
-        if path and not path.exists():
-            missing.append(path.name)
-
+    for key, path in get_model_paths(version).items():
+        if path is None:  # v5 dictionary is embedded in the recognition model.
+            continue
+        try:
+            if not path.is_file() or path.stat().st_size < (1 if key == "dict" else 1024):
+                missing.append(path.name)
+                continue
+            with path.open("rb") as handle:
+                if b"git-lfs" in handle.read(128):
+                    missing.append(path.name + "（LFS占位）")
+        except OSError:
+            missing.append(path.name + "（无法读取）")
     if missing:
-        print(f"[ERROR] 缺少模型文件: {missing}", file=sys.stderr)
+        print(f"[ERROR] 缺少或无法读取模型/字典: {missing}", file=sys.stderr)
         print(f"[INFO] 模型目录: {MODEL_DIR}", file=sys.stderr)
-        print("[INFO] 请确认 models/rapidocr 下模型完整（Git 仓库中为 LFS 文件，"
-              "需 git lfs pull 拉取真实模型）", file=sys.stderr)
+        print("[INFO] 请使用完整的档通程序包修复 OCR 组件。", file=sys.stderr)
         return False
-
-    # LFS 指针文件不是真模型，提前报错而不是初始化时才失败
-    for key in ("det", "rec", "cls"):
-        path = paths.get(key)
-        if path and path.exists() and path.stat().st_size < 1024:
-            try:
-                head = path.read_bytes()[:64]
-            except OSError:
-                head = b""
-            if b"git-lfs" in head:
-                print(f"[ERROR] {path.name} 是 Git LFS 指针文件而非真实模型，"
-                      "请先 git lfs pull 或放入完整模型文件", file=sys.stderr)
-                return False
-    
     return True
 
 
@@ -220,11 +214,13 @@ def get_ocr_engine():
     if _ocr_engine is not None:
         return _ocr_engine
     
+    if not check_models():
+        raise RuntimeError("OCR 模型/字典文件不完整，未初始化引擎")
     try:
         from rapidocr_onnxruntime import RapidOCR
     except ImportError as e:
         print(f"[ERROR] 未安装 rapidocr_onnxruntime: {e}", file=sys.stderr)
-        print("[INFO] 请运行: pip install rapidocr_onnxruntime", file=sys.stderr)
+        print("[INFO] 请使用完整的档通程序包修复 OCR 运行时，无需单独安装 Python 或修改 PATH。", file=sys.stderr)
         sys.exit(2)
     
     version = detect_model_version()
@@ -240,18 +236,15 @@ def get_ocr_engine():
         init_params = {
             "det_model_path": str(paths["det"]),
             "rec_model_path": str(paths["rec"]),
-            "cls_model_path": str(paths["cls"]) if paths["cls"].exists() else None,
+            "cls_model_path": str(paths["cls"]),
             "thread_num": THREAD_NUM,
         }
 
         # v6/v4 显式传字符集文件；v5 字典由 convert_v5_to_onnx.py 嵌入
         # ONNX metadata，rapidocr_onnxruntime 会自动读取
-        if paths["dict"] and paths["dict"].exists():
+        if paths["dict"] is not None:
             init_params["rec_keys_path"] = str(paths["dict"])
             print(f"[INFO] 识别字典: {paths['dict']}", file=sys.stderr, flush=True)
-        elif version in ("v6", "v4"):
-            print(f"[WARNING] {version} 字典文件缺失: {paths['dict']}，"
-                  "将尝试读取模型内嵌字典，识别可能乱码", file=sys.stderr, flush=True)
 
         _ocr_engine = RapidOCR(**init_params)
         

@@ -165,8 +165,11 @@ type BatchTask struct {
 	OutputDir string
 	Spec      BatchSpec
 	Items     []BatchItem
-	CreatedAt string
-	UpdatedAt string
+	// Whole-batch artifacts are stored once, never inferred from a historical directory.
+	Products     []BatchProduct `json:",omitempty"`
+	WholeOutcome string         `json:",omitempty"` // produced | no-gain | failed; empty = older/unverified
+	CreatedAt    string
+	UpdatedAt    string
 	// Counts are computed on every snapshot, not persisted meaningfully.
 	Done    int
 	Failed  int
@@ -351,6 +354,7 @@ func (c *TaskCenter) stamp() string { return c.now().Format("2006-01-02 15:04:05
 func snapshotTask(t *BatchTask) BatchTask {
 	v := *t
 	v.Items = slices.Clone(t.Items)
+	v.Products = slices.Clone(t.Products)
 	v.recount()
 	return v
 }
@@ -894,8 +898,11 @@ func (c *TaskCenter) run(id string) {
 		defer engine.Close()
 	}
 	if spec.Op == "office" {
-		if _, err := findLibreOffice(); err != nil {
-			stopReason = err.Error() + "（装好后点继续）"
+		// Check once per run before processing any pending source. A
+		// corrupt/empty version response is a recoverable component
+		// failure, not a per-document conversion error.
+		if st := CheckOffice(); !st.Ready {
+			stopReason = st.Message + "（修复随包组件后点继续）"
 			return
 		}
 	}
@@ -1080,6 +1087,15 @@ func (c *TaskCenter) runConvert(id string, spec BatchSpec, outDir string) {
 	if t == nil {
 		c.mu.Unlock()
 		return
+	}
+	if err != nil {
+		t.WholeOutcome = "failed" // retain any earlier independently recorded products, not a new successful delivery
+	} else if result.NoGain {
+		t.WholeOutcome = "no-gain"
+		t.Products = nil
+	} else {
+		t.WholeOutcome = "produced"
+		t.Products = slices.Clone(result.Products)
 	}
 	for i := range t.Items {
 		it := &t.Items[i]
