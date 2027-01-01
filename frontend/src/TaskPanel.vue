@@ -3,14 +3,46 @@ import {computed,defineAsyncComponent,nextTick,onMounted,onUnmounted,ref} from '
 import {deliveryBytes} from './taskDelivery'
 const TaskDeliveryDialog=defineAsyncComponent(()=>import('./TaskDeliveryDialog.vue'))
 import {desktop,type BatchSpec,type BatchTask,type WatchRule,type WatchRuleView,type WatchHistory,type FulltextStats,type SearchResult} from './bridge'
-const props = defineProps<{taskId:number; taskReady:boolean}>()
+const props = defineProps<{taskId:number; taskReady:boolean; queueAccepting:boolean|null}>()
 const api = desktop!
 const note = ref(''), result = ref('')
 const tasks = ref<BatchTask[]>([])
+const pendingActions=ref(new Set<string>())
+const taskHeading=ref<HTMLElement>()
+const queueBlocked=computed(()=>props.queueAccepting!==true||tasks.value.some(t=>t.ActionsFrozen===true))
+const queueGateNotice=computed(()=>props.queueAccepting===null?'暂时无法确认后台任务状态，系统会自动重新检查；目前不提交任务操作。':'后台任务正在安全收尾，已保存的产物保留。结束后可手动继续、重试或核对清单。')
+// Worker ownership comes from the controller, not an item-count guess. Old
+// paired bridge fixtures/releases without the new field can only infer the
+// obvious queued/running states; all new responses carry explicit true/false.
+function workerActive(t:BatchTask){return t.WorkerActive??['running','queued'].includes(t.Status)}
+function actionPending(t:BatchTask){return pendingActions.value.has(t.ID)}
+function wholeBatch(t:BatchTask){return t.Spec?.Op==='convert'}
+function sharedBatch(t:BatchTask){return wholeBatch(t)&&t.Items.length>1}
+function noWholeWork(t:BatchTask){return wholeBatch(t)&&!t.Pending&&!t.Failed&&!t.Running}
+function canContinue(t:BatchTask){
+ if(noWholeWork(t))return false
+ return t.Status==='paused'||(!workerActive(t)&&(t.Status==='cancelled'||t.Status==='queued'||(t.Status==='failed'&&t.Pending>0)))
+}
+function canPause(t:BatchTask){return workerActive(t)&&['running','queued'].includes(t.Status)}
+function canCancel(t:BatchTask){return ['running','queued','paused'].includes(t.Status)}
+function showRetry(t:BatchTask){return t.Status!=='archived'&&!!t.Failed&&!['running','queued'].includes(t.Status)}
+function showDelete(t:BatchTask){return !['running','queued','archived'].includes(t.Status)}
+function canDeliver(t:BatchTask){return !queueBlocked.value&&!workerActive(t)&&!actionPending(t)&&!['running','queued'].includes(t.Status)&&!!t.Items.length}
+function held(t:BatchTask){return queueBlocked.value||workerActive(t)||actionPending(t)}
+function taskHint(t:BatchTask){
+ if(queueBlocked.value)return ''
+ if(t.Status==='paused'&&workerActive(t))return '已暂停，当前处理会收尾。可以继续；如需重试、删除记录或核对交付清单，请先取消并等待处理停止，已保存的产物保留。'
+ if(t.Status==='cancelled'&&workerActive(t))return '正在结束当前处理，已保存的产物保留。结束后可核对交付清单，并根据剩余文件继续或重试。'
+ if(t.Status==='queued'&&!workerActive(t))return '此任务尚未启动，点击继续即可处理。'
+ if(t.Status==='cancelled'&&noWholeWork(t))return '此任务已没有待处理文件，请核对已记录的产物。如需重新生成，请新建任务。'
+ return ''
+}
+function retryLabel(t:BatchTask){return sharedBatch(t)?'重试整批（按原顺序）':t.Pending?'继续并重试失败文件':'重试失败文件'}
 const deliveryId=ref('')
 let deliveryTrigger:HTMLButtonElement|undefined
 function openDelivery(id:string,event:MouseEvent){
- if(deliveryId.value)return
+ const t=tasks.value.find(t=>t.ID===id)
+ if(deliveryId.value||!t||!canDeliver(t))return
  deliveryTrigger=event.currentTarget instanceof HTMLButtonElement?event.currentTarget:undefined
  deliveryId.value=id
 }
@@ -37,21 +69,56 @@ const indexErrors = ref<string[]>([])
 const taskLabels:Record<string,string> = {queued:'待处理',running:'运行中',paused:'已暂停',done:'已完成',failed:'有失败',cancelled:'已取消',archived:'旧版只读'}
 const itemLabels:Record<string,string> = {pending:'待处理',running:'处理中',done:'成功',failed:'失败'}
 function fail(e:unknown){note.value=String(e)}
-async function loadTasks(){try{tasks.value=await api.BatchTasks()}catch(e){fail(e)}}
+let taskRevision=0,taskAlive=true
+async function loadTasks(){
+ const revision=++taskRevision
+ try{const rows=await api.BatchTasks();if(taskAlive&&revision===taskRevision)tasks.value=rows}
+ catch(e){if(taskAlive&&revision===taskRevision)fail(e)}
+}
 async function loadRules(){
   try{rules.value=await api.WatchRules();history.value=await api.WatchHistory('')}catch(e){fail(e)}
 }
 async function loadStats(){try{stats.value=await api.FulltextStats()}catch(e){fail(e)}}
-async function control(id:string,action:string){
-  try{await api.ControlBatchTask(id,action);note.value=''}catch(e){fail(e)}
-  await loadTasks()
+// One pending operation per task. If a keyboard-triggered button disappears
+// after the status changes, keep focus on this card without stealing focus
+// from a user who has already navigated elsewhere.
+async function taskAction(id:string,event:MouseEvent,run:()=>Promise<void>){
+ const t=tasks.value.find(t=>t.ID===id)
+ if(!t||queueBlocked.value||pendingActions.value.has(id))return
+ const button=event.currentTarget instanceof HTMLButtonElement?event.currentTarget:undefined
+ const byKeyboard=!!button?.matches(':focus-visible')
+ const card=button?.closest<HTMLElement>('[data-task-card]')
+ pendingActions.value.add(id)
+ try{await run();await loadTasks()}
+ finally{
+  pendingActions.value.delete(id);await nextTick()
+  if(taskAlive&&byKeyboard&&(document.activeElement===document.body||document.activeElement===button)){
+   if(button?.isConnected&&!button.disabled)button.focus()
+   else if(card?.isConnected)card.querySelector<HTMLElement>('[data-task-title]')?.focus()
+   else taskHeading.value?.focus()
+  }
+ }
+}
+async function control(id:string,action:string,event:MouseEvent){
+ const t=tasks.value.find(t=>t.ID===id)
+ if(!t||queueBlocked.value||actionPending(t))return
+ const allowed=action==='pause'?canPause(t):action==='resume'?canContinue(t):action==='cancel'?canCancel(t):action==='retry'?showRetry(t)&&!workerActive(t):action==='delete'?showDelete(t)&&!workerActive(t):false
+ if(!allowed)return
+ await taskAction(id,event,async()=>{
+  note.value=''
+  try{await api.ControlBatchTask(id,action)}catch(e){fail(e)}
+ })
 }
 const retryError=ref<{id:string;index:number;message:string}>()
-async function retryItem(id:string,index:number){
-  retryError.value=undefined
-  try{await api.RetryBatchItem(id,index);note.value=''}
+async function retryItem(id:string,index:number,event:MouseEvent){
+ const t=tasks.value.find(t=>t.ID===id)
+ const item=t?.Items[index]
+ if(!t||held(t)||sharedBatch(t)||t.Status==='archived'||!item||!['failed','pending'].includes(item.Status))return
+ await taskAction(id,event,async()=>{
+  retryError.value=undefined;note.value=''
+  try{await api.RetryBatchItem(id,index)}
   catch(e){retryError.value={id,index,message:String(e)}}
-  await loadTasks()
+ })
 }
 const previewItem = computed(()=>visibleFiles.value.find(row=>row.item.Preview?.length)?.item)
 
@@ -98,6 +165,7 @@ function editRule(view:WatchRuleView){
   formExt.value=(view.Rule.Extensions||[]).join(',')
 }
 async function saveRule(){
+  if(queueBlocked.value)return
   const rule:WatchRule={...form.value,Spec:specFor(formOp.value),
     Extensions:formExt.value.split(/[,，\s]+/).map(x=>x.trim()).filter(Boolean)}
   try{
@@ -114,6 +182,7 @@ async function scanRule(view:WatchRuleView){
   })
 }
 async function ruleAction(fn:()=>Promise<unknown>,done?:string){
+  if(queueBlocked.value)return
   try{await fn();if(done)result.value=done;note.value=''}catch(e){fail(e)}
   await loadRules();await loadTasks()
 }
@@ -161,38 +230,43 @@ function snippetParts(hit:{Snippet:string;MatchStart:number;MatchLength:number})
 let timer:number, stopEvent:(()=>void)|undefined
 onMounted(async()=>{
   await loadTasks();await loadRules();await loadStats()
+  if(!taskAlive)return
   timer=window.setInterval(()=>{loadTasks();loadRules()},1500)
   const rt=window.runtime
   if(rt)stopEvent=rt.EventsOn('batch-task',()=>loadTasks())
 })
-onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
+onUnmounted(()=>{taskAlive=false;++taskRevision;clearInterval(timer);stopEvent?.()})
 </script>
 <template>
 <div class="panel">
 <p v-if="note" role="status" class="path">{{note}}</p>
 <p v-if="result" class="path result">{{result}}</p>
 
-<h3>任务中心</h3>
+<h3 ref="taskHeading" tabindex="-1">任务中心</h3>
+<p v-if="queueBlocked" role="status" class="hint">{{queueGateNotice}}</p>
 <p class="hint">批量转换任务保存在数据目录，关机或退出后可继续：已完成文件跳过，失败可单文件或整批重试。取消保留已完成产物。</p>
 <p v-if="!tasks.length" class="hint">暂无任务。在其他工具里开始批量转换后，任务会出现在这里。</p>
-<div v-for="t in tasks" :key="t.ID" class="card">
+<div v-for="t in tasks" :key="t.ID" class="card" data-task-card>
 <div class="row">
-<b>{{t.Name}}</b><span class="badge">{{taskLabels[t.Status]}}</span>
+<b tabindex="-1" data-task-title>{{t.Name}}</b><span class="badge">{{taskLabels[t.Status]}}</span>
 <span v-if="t.WholeOutcome==='no-gain'">无收益，未生成副本（{{t.Items.length}} 个原件）</span><span v-else>处理完成 {{t.Done}} · 失败 {{t.Failed}} · 待处理 {{t.Pending+t.Running}} / 共 {{t.Items.length}}</span>
 <span class="hint">{{t.CreatedAt}}{{t.Source.startsWith('watch:')?' · 文件夹监控':''}}</span>
 </div>
 <div class="bar"><i :style="{width:(t.Items.length?Math.round((t.Done+t.Failed)*100/t.Items.length):0)+'%'}"></i></div>
 <p class="path">{{t.Message}}</p>
 <div class="row">
-<button v-if="t.Status==='running'||t.Status==='queued'" @click="control(t.ID,'pause')">暂停</button>
-<button v-if="['paused','cancelled'].includes(t.Status)||(t.Status==='failed'&&t.Pending>0)" class="primary" @click="control(t.ID,'resume')">继续</button>
-<button v-if="t.Status!=='archived'&&t.Failed&&!['running','queued'].includes(t.Status)" :class="{primary:t.Status==='failed'&&!t.Pending}" @click="control(t.ID,'retry')">{{t.Pending?'继续并重试失败文件':'重试失败文件'}}</button>
-<button v-if="['running','queued','paused'].includes(t.Status)" @click="control(t.ID,'cancel')">取消</button>
-<button v-if="!['running','queued','archived'].includes(t.Status)" @click="control(t.ID,'delete')">删除记录</button>
-<button @click="toggleFiles(t.ID)">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
-<button :disabled="['queued','running'].includes(t.Status)||!t.Items.length" @click="openDelivery(t.ID,$event)">核对并导出交付清单</button>
+<button v-if="canPause(t)" :disabled="queueBlocked||actionPending(t)" @click="control(t.ID,'pause',$event)">暂停</button>
+<button v-if="canContinue(t)||(t.Status==='cancelled'&&!noWholeWork(t))" class="primary" :disabled="queueBlocked||actionPending(t)||!canContinue(t)" @click="control(t.ID,'resume',$event)">继续</button>
+<button v-if="showRetry(t)" :class="{primary:t.Status==='failed'&&!t.Pending}" :disabled="held(t)" @click="control(t.ID,'retry',$event)">{{retryLabel(t)}}</button>
+<button v-if="canCancel(t)" :disabled="queueBlocked||actionPending(t)" @click="control(t.ID,'cancel',$event)">取消</button>
+<button v-if="showDelete(t)" :disabled="held(t)" @click="control(t.ID,'delete',$event)">删除记录</button>
+<button :aria-expanded="expanded===t.ID" @click="toggleFiles(t.ID)">{{expanded===t.ID?'收起文件':'查看文件'}}</button>
+<button :disabled="!canDeliver(t)" @click="openDelivery(t.ID,$event)">核对并导出交付清单</button>
 <span class="hint">{{t.OutputDir}}</span>
 </div>
+<p v-if="actionPending(t)" role="status" class="hint">正在提交任务操作，请稍等…</p>
+<p v-if="taskHint(t)" role="status" class="hint">{{taskHint(t)}}</p>
+<p v-if="sharedBatch(t)&&t.Failed" class="hint">此任务按原文件顺序整批处理，不能单独重试一份。请修好错误后明确重试整批；如果提示原件已变动，请重新选择文件并新建任务。原件和已保存产物保留，不覆盖已有文件。</p>
 <template v-if="expanded===t.ID">
 <div v-if="t.Failed||failedOnly" class="row">
 <button :aria-pressed="failedOnly" @click="failedOnly=!failedOnly">只看失败</button>
@@ -204,7 +278,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <td>{{t.WholeOutcome==='no-gain'&&item.Status==='done'?'无收益跳过':itemLabels[item.Status]}}</td><td>{{item.Attempts}} 次</td>
 <td class="path">{{item.Status==='failed'?item.Error:t.WholeOutcome==='no-gain'?'未生成副本':t.Products?.length?'整批共享产物见下方':item.OutputPath}}
 <div v-if="retryError?.id===t.ID&&retryError.index===index&&!['done','running'].includes(item.Status)" role="alert">重试未提交：{{retryError.message}}</div></td>
-<td><button v-if="(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" @click="retryItem(t.ID,index)">重试此文件</button></td>
+<td><button v-if="!sharedBatch(t)&&(item.Status==='failed'||item.Status==='pending')&&!['running','queued','archived'].includes(t.Status)" :disabled="held(t)" @click="retryItem(t.ID,index,$event)">重试此文件</button></td>
 </tr></tbody></table>
 <div v-if="t.Products?.length" class="batch-products" aria-label="整批产物记录">
  <b>整批产物记录 · {{t.Products.length}} 件（不按原件重复计算）</b>
@@ -234,11 +308,11 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <p v-if="view.Rule.Disposition==='archive-copy'" class="hint">另存已核验的归档副本；原件始终保留在监控目录。</p>
 <p v-if="view.Rule.LastError" class="path">{{view.Rule.LastError}}</p>
 <div class="row">
-<button @click="ruleAction(()=>api.SetWatchEnabled(view.Rule.ID,!view.Rule.Enabled))">{{view.Rule.Enabled?'停用':'启用'}}</button>
-<button @click="scanRule(view)">立即扫描</button>
-<button v-if="view.Failed" @click="ruleAction(()=>api.RetryWatchFailed(view.Rule.ID),'已重新提交失败文件')">重试失败</button>
+<button :disabled="queueBlocked" @click="ruleAction(()=>api.SetWatchEnabled(view.Rule.ID,!view.Rule.Enabled))">{{view.Rule.Enabled?'停用':'启用'}}</button>
+<button :disabled="queueBlocked" @click="scanRule(view)">立即扫描</button>
+<button v-if="view.Failed" :disabled="queueBlocked" @click="ruleAction(()=>api.RetryWatchFailed(view.Rule.ID),'已重新提交失败文件')">重试失败</button>
 <button @click="editRule(view)">编辑</button>
-<button @click="ruleAction(()=>api.DeleteWatchRule(view.Rule.ID),'规则已删除（已转换产物保留）')">删除规则</button>
+<button :disabled="queueBlocked" @click="ruleAction(()=>api.DeleteWatchRule(view.Rule.ID),'规则已删除（已转换产物保留）')">删除规则</button>
 </div>
 </div>
 <div class="opts">
@@ -263,7 +337,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 <button @click="pickInto('ProcessedDir','选择已处理目录')">选择已处理目录</button><span class="path">{{form.ProcessedDir||'未选择'}}</span>
 </div>
 <div class="row">
-<button class="primary" @click="saveRule">{{form.ID?'保存修改':'新建监控规则'}}</button>
+<button class="primary" :disabled="queueBlocked" @click="saveRule">{{form.ID?'保存修改':'新建监控规则'}}</button>
 <button v-if="form.ID" @click="form=emptyRule();formOp='ocr';formExt=''">取消编辑</button>
 </div>
 <template v-if="history.length">
@@ -315,7 +389,7 @@ onUnmounted(()=>{clearInterval(timer);stopEvent?.()})
 .preview-scroll{overflow-x:auto}
 .opts label,.panel input,.panel select{max-width:100%;min-width:0}
 .card button{padding:4px 10px;min-height:34px;border-radius:8px}
-.card button[aria-pressed=true]{color:var(--red);background:var(--tint);border-color:var(--red)}
+.card button:disabled{opacity:.52;cursor:default}.card [data-task-title]:focus,.panel h3:focus{outline:2px solid var(--red);outline-offset:3px}.card button[aria-pressed=true]{color:var(--red);background:var(--tint);border-color:var(--red)}
 .files td{user-select:text}
 .files .hint,.card .row [role=status]{margin:0;color:var(--muted)}
 .files [role=alert]{color:var(--red)}

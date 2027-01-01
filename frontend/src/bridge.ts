@@ -52,6 +52,11 @@ export type BatchTask = {
   Message:string; Source:string; OutputDir:string; Spec:BatchSpec
   Items:BatchItem[]; Products?:BatchProduct[]; WholeOutcome?:"produced"|"no-gain"|"failed"; CreatedAt:string; UpdatedAt:string
   Done:number; Failed:number; Pending:number; Running:number
+  // Current process ownership, independent of item Running count. Optional
+  // only for older local component responses.
+  WorkerActive?:boolean
+  // Queue exit gate, even if this task no longer owns a worker.
+  ActionsFrozen?:boolean
 }
 export type WatchRule = {
   ID:string; Name:string; SourceDir:string; OutputDir:string; Spec:BatchSpec
@@ -138,6 +143,7 @@ interface Bridge {
   ReviewBatchDelivery(id:string,token:string):Promise<DeliveryReview>
   ExportBatchDelivery(id:string,version:string,includePaths:boolean,token:string):Promise<DeliveryReceipt>
   CancelBatchDelivery(token:string):Promise<boolean>
+  TaskQueueAccepting?():Promise<boolean>
   BatchTasks():Promise<BatchTask[]>
   ControlBatchTask(id:string,action:string):Promise<void>
   RetryBatchItem(id:string,index:number):Promise<void>
