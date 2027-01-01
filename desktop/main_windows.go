@@ -156,6 +156,13 @@ func (a *App) CreateBatchTask(id int, spec core.BatchSpec) (core.BatchTask, erro
 	}
 	return task, nil
 }
+
+// TaskQueueAccepting is a read-only UI hint, independent of whether any
+// task records exist. All mutation entrypoints retain their own exit gate.
+func (a *App) TaskQueueAccepting() bool {
+	return a.center != nil && a.center.AcceptingTasks()
+}
+
 func (a *App) BatchTasks() ([]core.BatchTask, error) {
 	if a.center == nil {
 		return nil, a.centerErr

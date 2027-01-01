@@ -50,6 +50,20 @@ const recommended = computed(() => recommend(pref.value.Mode, task.value))
 const active = computed(() => tools.find(t => t.id === (manual.value || recommended.value)) || tools[0])
 const sourceReady = computed(() => !!task.value && task.value.Status === 'done' && task.value.Count > 0)
 const busy = ref(false), picking = ref(false), ordering = ref(false), runtimeChecking=ref(false), blocked = computed(() => busy.value || picking.value || ordering.value || runtimeChecking.value)
+// The safe-close drain may outlive a denied native close dialog. Do not
+// infer readiness from the visible task list (it may even be empty).
+const queueAccepting=ref<boolean|null>(typeof api.TaskQueueAccepting==='function'?null:true)
+const queueGateMessage=computed(()=>queueAccepting.value===false?'后台任务正在安全收尾，结束后可手动继续或新建任务。':queueAccepting.value===null?'暂时无法确认后台任务是否可接收，请稍等；系统会自动重新检查。':'')
+let queueChecking=false,queuePollAt=0
+async function refreshQueueGate(){
+ if(!healthAlive||queueChecking||typeof api.TaskQueueAccepting!=='function')return
+ queueChecking=true
+ try{
+  const v=await api.TaskQueueAccepting()
+  if(healthAlive)queueAccepting.value=typeof v==='boolean'?v:null
+ }catch{if(healthAlive)queueAccepting.value=null}
+ finally{queueChecking=false}
+}
 const note = ref(''), result = ref(''), resultDir = ref(''), progress = ref('')
 const pageError = ref(false), pageBusy = ref(false)
 const modeDetail = computed(() => modes.find(m => m.id === pref.value.Mode)?.detail)
@@ -113,6 +127,7 @@ watch(needsOffice,on=>{
 const ocrHint = computed(() => ocrError.value || ocrStatus.value?.Message || (ocrChecking.value ? '正在检查 OCR 组件…' : '无法确定 OCR 组件状态。'))
 const officeHint = computed(() => officeError.value || officeStatus.value?.Message || (officeChecking.value ? '正在检查 Office 组件…' : '无法确定 Office 组件状态。'))
 const reason = computed(() => {
+  if(queueGateMessage.value)return queueGateMessage.value
   const t=task.value
   if(!t)return '先选择文件或文件夹。'
   if(t.Status!=='done')return t.Status==='cancelled'?'本批次扫描已取消，请重新选择文件。':t.Status==='paused'?'继续扫描后即可处理。':'正在准备文件清单…'
@@ -284,7 +299,7 @@ async function convert(){
       resultDir.value=receipt.OutputDir
       await navigate('tasks',true)
     }
-  }catch(e){fail(e);if(needsOcr.value)void checkOcr();if(needsOffice.value)void checkOffice()}finally{busy.value=false;progress.value=''}
+  }catch(e){fail(e);void refreshQueueGate();if(needsOcr.value)void checkOcr();if(needsOffice.value)void checkOffice()}finally{busy.value=false;progress.value=''}
 }
 async function cancelProcess(){try{await api.CancelProcess();progress.value='正在取消…'}catch(e){fail(e)}}
 onMounted(async()=>{
@@ -295,7 +310,11 @@ onMounted(async()=>{
     stopDrop=rt.EventsOn('scan-added',id=>{if(!blocked.value && !modalActive.value)select(id);else void refresh()})
     stopError=rt.EventsOn('scan-error',fail);rt.OnFileDrop(()=>{},false)
   }
-  timer=window.setInterval(()=>{if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()},600)
+  timer=window.setInterval(()=>{
+    if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()
+    if(Date.now()>=queuePollAt){queuePollAt=Date.now()+1500;void refreshQueueGate()}
+  },600)
+  queuePollAt=Date.now()+1500;void refreshQueueGate()
   void refresh()
   try{update(await api.Settings())}catch(e){fail(e)}finally{ready.value=true}
 })
@@ -425,7 +444,7 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
       <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button ref="convertButton" class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
-        <p id="process-hint">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}<template v-if="!reason && needsOcr && ocrStatus?.Ready"> OCR 文件已检查，实际处理时验证引擎。</template></p>
+        <p id="process-hint" role="status">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}<template v-if="!reason && needsOcr && ocrStatus?.Ready"> OCR 文件已检查，实际处理时验证引擎。</template></p>
         <button v-if="needsOcr" :disabled="blocked||ocrChecking" @click="checkOcr">重新检查 OCR</button>
         <button v-if="needsOffice" :disabled="blocked||officeChecking" @click="checkOffice">重新检查 Office</button>
         <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
@@ -444,7 +463,7 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
     <div v-if="qcReport.Total>0 && qcReport.Pass===qcReport.Total"><b>全部通过</b><small>（本次质检阈值与采样范围内）</small></div>
   </div>
   <div v-if="view==='archive'" class="sheet panel"><ArchivePanel :task-id="selected" :task-ready="sourceReady" :busy="busy" @busy="busy=$event"/></div>
-  <div v-if="view==='tasks'" class="sheet panel"><TaskPanel :task-id="selected" :task-ready="sourceReady"/></div>
+  <div v-if="view==='tasks'" class="sheet panel"><TaskPanel :task-id="selected" :task-ready="sourceReady" :queue-accepting="queueAccepting"/></div>
   <div v-if="view==='release'" class="sheet panel"><ReleasePanel @health-checking="runtimeChecking=$event"/><div class="maintenance">
     <span>文件信息缓存</span><button :disabled="blocked" @click="clear">清理缓存</button>
   </div></div>
