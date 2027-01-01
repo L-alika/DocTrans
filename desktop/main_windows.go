@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 //go:embed all:dist
@@ -28,12 +30,15 @@ var bundle embed.FS
 type App struct {
 	images atomic.Pointer[core.Images]
 	busy   atomic.Bool
-	cancel atomic.Bool
-	ctx    context.Context
-	queue  *core.Queue
-	duplex core.DuplexSessions
-	scan   *core.Scanner
-	dir    string
+	// Independent of busy: queue submission can still take priority over diagnostics;
+	// normal exit cannot race an outstanding preflight or file-producing bridge request.
+	exitSensitive sync.RWMutex
+	cancel        atomic.Bool
+	ctx           context.Context
+	queue         *core.Queue
+	duplex        core.DuplexSessions
+	scan          *core.Scanner
+	dir           string
 	// Stage 9: persistent task center, folder watching, full-text index.
 	center    *core.TaskCenter
 	centerErr error
@@ -41,6 +46,13 @@ type App struct {
 	watchErr  error
 	index     *core.FulltextIndex
 	indexErr  error
+}
+
+func (a *App) beginExitSensitive() (func(), error) {
+	if !a.exitSensitive.TryRLock() {
+		return nil, errors.New("正在准备安全关闭，请稍后操作")
+	}
+	return a.exitSensitive.RUnlock, nil
 }
 
 func (a *App) start(paths []string) (int, error) {
@@ -80,8 +92,16 @@ func (a *App) Move(id, index, delta int) error     { return a.queue.Move(id, ind
 // in the task center panel and survive restarts.
 
 func (a *App) CreateBatchTask(id int, spec core.BatchSpec) (core.BatchTask, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.BatchTask{}, e
+	}
+	defer finish()
 	if a.center == nil {
 		return core.BatchTask{}, a.centerErr
+	}
+	if !a.center.AcceptingTasks() {
+		return core.BatchTask{}, errors.New("任务正在安全收尾，请等暂停完成后再新建")
 	}
 	// Stage 10 licensing: after the trial, new conversions need a
 	// license covering the feature. Existing data is never gated.
@@ -157,6 +177,14 @@ func (a *App) RetryBatchItem(id string, index int) error {
 func (a *App) CancelProcess()            { a.cancel.Store(true) }
 func (a *App) OcrStatus() core.OcrStatus { return core.CheckOcr() }
 func (a *App) OfficeStatus() core.OfficeStatus {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.OfficeStatus{Message: e.Error()}
+	}
+	defer finish()
+	if a.center != nil && !a.center.AcceptingTasks() {
+		return core.OfficeStatus{Message: "任务正在安全收尾，未执行版本检查"}
+	}
 	return core.CheckOffice()
 }
 
@@ -255,12 +283,22 @@ func (a *App) IndexFolder() (core.IndexResult, error) {
 		func(step string) { runtime.EventsEmit(a.ctx, "pdf-step", step) })
 }
 func (a *App) PruneFulltext() (int, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return 0, e
+	}
+	defer finish()
 	if a.index == nil {
 		return 0, a.indexErr
 	}
 	return a.index.Prune()
 }
 func (a *App) ClearFulltext() error {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return e
+	}
+	defer finish()
 	if a.index == nil {
 		return a.indexErr
 	}
@@ -291,25 +329,50 @@ func (a *App) ArchiveTemplates() ([]core.MetaTemplate, error) {
 	return core.ArchiveTemplates(a.dir)
 }
 func (a *App) SaveArchiveTemplate(t core.MetaTemplate) (core.MetaTemplate, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.MetaTemplate{}, e
+	}
+	defer finish()
 	return core.SaveArchiveTemplate(a.dir, t)
 }
 func (a *App) DeleteArchiveTemplate(id string) error {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return e
+	}
+	defer finish()
 	return core.DeleteArchiveTemplate(a.dir, id)
 }
 func (a *App) ArchiveRecords(templateID string) ([]core.MetaRecord, error) {
 	return core.ArchiveRecords(a.dir, templateID)
 }
 func (a *App) SaveArchiveRecord(docID, fileName, templateID string, values map[string]string) (core.MetaRecord, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.MetaRecord{}, e
+	}
+	defer finish()
 	rec, _, err := core.SaveArchiveRecord(a.dir, docID, fileName, templateID, values)
 	return rec, err
 }
 func (a *App) DeleteArchiveRecord(docID string) error {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return e
+	}
+	defer finish()
 	return core.DeleteArchiveRecord(a.dir, docID)
 }
 func (a *App) ValidateArchive(templateID string) ([]core.MetaIssue, error) {
 	return core.ValidateArchive(a.dir, templateID)
 }
 func (a *App) ApplyMetadata(id int, templateID string, common map[string]string, pattern string, overwrite bool) (core.ApplyResult, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.ApplyResult{}, e
+	}
+	defer finish()
 	items, err := a.queue.Inputs(id)
 	if err != nil {
 		return core.ApplyResult{}, err
@@ -317,6 +380,11 @@ func (a *App) ApplyMetadata(id int, templateID string, common map[string]string,
 	return core.ApplyMetadata(a.dir, templateID, items, common, pattern, overwrite)
 }
 func (a *App) ExportCatalog(templateID, format string) (core.Result, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.Result{}, e
+	}
+	defer finish()
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择目录导出位置，将自动创建结果文件夹", CanCreateDirectories: true})
 	if err != nil || dir == "" {
 		return core.Result{}, err
@@ -324,6 +392,11 @@ func (a *App) ExportCatalog(templateID, format string) (core.Result, error) {
 	return core.ExportCatalog(a.dir, templateID, format, dir)
 }
 func (a *App) ImportCatalog(id int, templateID string) (core.ImportResult, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.ImportResult{}, e
+	}
+	defer finish()
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "选择要导入的档案目录（CSV 或 Excel）",
 		Filters: []runtime.FileFilter{
@@ -344,6 +417,11 @@ func (a *App) PreviewArchiveNumbers(rule core.ArchiveRule, count int) (core.Arch
 	return core.PreviewArchiveNumbers(rule, count)
 }
 func (a *App) CreateArchiveFolders(rule core.ArchiveRule, count int) (core.Result, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.Result{}, e
+	}
+	defer finish()
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "选择档号文件夹创建位置", CanCreateDirectories: true})
 	if err != nil || dir == "" {
 		return core.Result{}, err
@@ -410,9 +488,19 @@ func (a *App) LicenseStatus() core.LicenseStatus {
 	return core.CurrentLicenseStatus(a.dir)
 }
 func (a *App) ActivateLicense(code string) (core.LicenseStatus, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.LicenseStatus{}, e
+	}
+	defer finish()
 	return core.ActivateLicense(a.dir, code)
 }
 func (a *App) ImportLicenseFile() (core.LicenseStatus, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.LicenseStatus{}, e
+	}
+	defer finish()
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "选择授权文件（license.dat 或含授权码的文本文件）",
 		Filters: []runtime.FileFilter{
@@ -425,6 +513,11 @@ func (a *App) ImportLicenseFile() (core.LicenseStatus, error) {
 	return core.ImportLicenseFile(a.dir, path)
 }
 func (a *App) DeactivateLicense() (core.LicenseStatus, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.LicenseStatus{}, e
+	}
+	defer finish()
 	return core.DeactivateLicense(a.dir)
 }
 func (a *App) AppVersion() string { return core.AppVersion }
@@ -432,6 +525,11 @@ func (a *App) UpdateConfig() core.UpdateConfig {
 	return core.LoadUpdateConfig(a.dir)
 }
 func (a *App) SaveUpdateConfig(cfg core.UpdateConfig) error {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return e
+	}
+	defer finish()
 	return core.SaveUpdateConfig(a.dir, cfg)
 }
 func (a *App) CheckUpdate() (core.UpdateInfo, error) {
@@ -439,6 +537,11 @@ func (a *App) CheckUpdate() (core.UpdateInfo, error) {
 	return core.CheckUpdate(a.ctx, cfg.ManifestURL, core.AppVersion)
 }
 func (a *App) DownloadUpdate() (string, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return "", e
+	}
+	defer finish()
 	cfg := core.LoadUpdateConfig(a.dir)
 	info, err := core.CheckUpdate(a.ctx, cfg.ManifestURL, core.AppVersion)
 	if err != nil {
@@ -455,6 +558,11 @@ func (a *App) LegacyCandidates() []core.LegacyCandidate {
 	return core.LegacyCandidates()
 }
 func (a *App) MigrateLegacy(sourceRoot string, dryRun bool) (core.MigrationReport, error) {
+	finish, e := a.beginExitSensitive()
+	if e != nil {
+		return core.MigrationReport{}, e
+	}
+	defer finish()
 	if sourceRoot == "" {
 		dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 			Title: "选择旧版数据目录（旧安装目录的 data，或用户目录下的 .pdfutil）"})
@@ -474,8 +582,8 @@ func (a *App) MigrateLegacy(sourceRoot string, dryRun bool) (core.MigrationRepor
 var requireFixedWebView2 = "no"
 
 // Keep the kernel lease rooted until the OS actually terminates this process.
-// OnBeforeClose marks tasks paused but background work may still be finishing
-// after the Wails event loop returns; do not close this handle early.
+// Keep ownership through actual OS exit even if GUI startup/close fails.
+// Normal window close also drains all owned workers before returning.
 var startupDataLease *datadir.Lease
 
 func showStartupError(message string) {
@@ -529,6 +637,7 @@ func main() {
 	} else {
 		a.watchErr = a.centerErr
 	}
+	exit := core.NewExitCoordinator(a.center, a.watch, a.index)
 	err = wails.Run(&options.App{
 		Title: "档通 DocTrans · PDF 工具", Width: 1160, Height: 800, MinWidth: 780, MinHeight: 560,
 		AssetServer:        &assetserver.Options{Assets: assets, Handler: a.duplex.AssetHandler(a.queue, http.HandlerFunc(a.queue.Preview))},
@@ -550,21 +659,35 @@ func main() {
 			})
 		},
 		OnBeforeClose: func(ctx context.Context) bool {
-			if a.busy.Load() {
-				runtime.EventsEmit(ctx, "pdf-step", "处理完成后即可关闭窗口")
+			if !a.busy.CompareAndSwap(false, true) {
+				_, _ = runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.WarningDialog, Title: "暂时无法关闭", Message: "仍有文件处理或组件检查尚未结束，请先完成或取消它，再关闭窗口。"})
 				return true
 			}
-			// Batch tasks persist: pause them and let the program
-			// close; they can continue on the next start.
-			if a.watch != nil {
-				a.watch.Stop()
+			if !a.exitSensitive.TryLock() {
+				a.busy.Store(false)
+				_, _ = runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.WarningDialog, Title: "暂时无法关闭", Message: "仍有文件操作或组件检查尚未结束，请先完成或取消它，再关闭窗口。"})
+				return true
 			}
-			if a.center != nil {
-				a.center.SuspendAll()
+			// A full PDF or component call may not support interruption. Wait
+			// briefly, then deny close rather than detach a running child.
+			wait, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			closeErr := exit.TryClose(wait)
+			cancel()
+			if closeErr != nil {
+				message := "本次关闭已取消，程序仍在运行。当前文件完成、后台安全停止后，未处理文件会保持暂停，可手动继续或再次关闭。"
+				if !errors.Is(closeErr, core.ErrExitBusy) {
+					message = "保存退出状态未完成，程序继续运行。请检查数据目录后重试关闭。"
+				}
+				_, _ = runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.WarningDialog, Title: "暂时无法关闭", Message: message})
+				// Restore submissions and previously active polling only after
+				// the acknowledged denied close has actually drained.
+				exit.ContinueUsing()
+				a.exitSensitive.Unlock()
+				a.busy.Store(false)
+				return true
 			}
-			if a.index != nil {
-				a.index.Flush()
-			}
+			// Workers stopped and pause/index state durable. Keep both
+			// foreground gates and startupDataLease until actual OS exit.
 			return false
 		},
 		Bind: []interface{}{a},
