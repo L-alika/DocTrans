@@ -333,3 +333,91 @@ func TestFulltextRefreshPruneOnlineVsOffline(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFulltextRefreshRootReplacementRetainsAllOldEvidence(t *testing.T) {
+	for _, mode := range []string{"recreated", "offline"} {
+		t.Run(mode, func(t *testing.T) {
+			base, cache := t.TempDir(), t.TempDir()
+			root := filepath.Join(base, "root")
+			if err := os.Mkdir(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			a, b := filepath.Join(root, "a.ofd"), filepath.Join(root, "b.ofd")
+			oldA, oldB, newA := refreshFixture(t, "rootoldalpha"), refreshFixture(t, "rootoldbeta"), refreshFixture(t, "rootnewgamma")
+			refreshWrite(t, a, oldA)
+			refreshWrite(t, b, oldB)
+			ix := refreshNew(t, cache)
+			if r, err := ix.IndexDir(root, nil); err != nil || r.Indexed != 2 {
+				t.Fatal(r, err)
+			}
+			cachePath := filepath.Join(cache, "fulltext-index.json")
+			before, err := os.ReadFile(cachePath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			detached := filepath.Join(base, "detached")
+			swapped := false
+			_, err = ix.IndexDir(root, func(string) {
+				if swapped {
+					return
+				}
+				swapped = true
+				if e := os.Rename(root, detached); e != nil {
+					t.Fatal(e)
+				}
+				if mode == "recreated" {
+					if e := os.Mkdir(root, 0700); e != nil {
+						t.Fatal(e)
+					}
+					refreshWrite(t, a, newA)
+				}
+			})
+			if err == nil || !swapped {
+				t.Fatal("invalidated root claimed success")
+			}
+			after, err := os.ReadFile(cachePath)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("invalidated root modified cache", err)
+			}
+			for _, fixture := range []struct {
+				path  string
+				bytes []byte
+			}{
+				{filepath.Join(detached, "a.ofd"), oldA}, {filepath.Join(detached, "b.ofd"), oldB},
+			} {
+				got, e := os.ReadFile(fixture.path)
+				if e != nil || !bytes.Equal(got, fixture.bytes) {
+					t.Fatal("original changed", e)
+				}
+			}
+			refreshSearch(t, ix, "rootoldalpha", 1)
+			refreshSearch(t, ix, "rootoldbeta", 1)
+			refreshSearch(t, ix, "rootnewgamma", 0)
+			reopen := refreshNew(t, cache)
+			refreshSearch(t, reopen, "rootoldalpha", 1)
+			refreshSearch(t, reopen, "rootoldbeta", 1)
+			if mode == "recreated" {
+				got, e := os.ReadFile(a)
+				if e != nil || !bytes.Equal(got, newA) {
+					t.Fatal("new original changed", e)
+				}
+				if r, e := ix.IndexDir(root, nil); e != nil || r.Indexed != 1 || r.Removed != 1 {
+					t.Fatal("explicit valid refresh", r, e)
+				}
+				refreshSearch(t, ix, "rootoldalpha", 0)
+				refreshSearch(t, ix, "rootoldbeta", 0)
+				refreshSearch(t, ix, "rootnewgamma", 1)
+				refreshSearch(t, refreshNew(t, cache), "rootnewgamma", 1)
+			} else {
+				if e := os.Rename(detached, root); e != nil {
+					t.Fatal(e)
+				}
+				if r, e := ix.IndexDir(root, nil); e != nil || r.Failed != 0 || r.Skipped != 2 {
+					t.Fatal("reconnected root", r, e)
+				}
+				refreshSearch(t, ix, "rootoldalpha", 1)
+				refreshSearch(t, ix, "rootoldbeta", 1)
+			}
+		})
+	}
+}

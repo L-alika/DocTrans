@@ -7,7 +7,8 @@ const wasm='8238cc928fcf638751f409cce2417ba33a265e8462e9502bb9d29ef4a01c5eaf';
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
 
 const sourceIndex=require('../docs/third-party/pdf-render/7309-sources.json');
-const {groups}=require('../desktop/installer/release.cjs');
+const {groups,wrapperNotices}=require('../desktop/installer/release.cjs');
+const wrapperSource=path.join(__dirname,'../docs/third-party/pdf-render');
 function fixture(t) {
     const root=fs.mkdtempSync(path.join(os.tmpdir(),'doctrans-release-'));
     t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -17,7 +18,8 @@ function fixture(t) {
     const del=r=>fs.unlinkSync(p(r));
     const e=Buffer.alloc(96); e.write('MZ');e.writeUInt32LE(64,60);e.write('PE\x00\x00',64);e.writeUInt16LE(0x8664,68);
     for (const r of ['ocr/python/python.exe','ocr/python/python310.dll','libreoffice/program/soffice.exe','libreoffice/program/soffice.bin','webview2/msedgewebview2.exe','webview2/msedge.dll']) write(r,e);
-    for (const r of ['ocr/rapidocr_service.py','ocr/rapidocr_wrapper.py','ocr/python/python310.zip','libreoffice/program/fundamental.ini','libreoffice/share/registry/main.xcd','webview2/resources.pak','webview2/icudtl.dat','webview2/locales/zh-CN.pak','wrappers/go-pdfium-MIT.txt','wrappers/wazero-Apache-2.0.txt'])write(r);
+    for (const r of ['ocr/rapidocr_service.py','ocr/rapidocr_wrapper.py','ocr/python/python310.zip','libreoffice/program/fundamental.ini','libreoffice/share/registry/main.xcd','webview2/resources.pak','webview2/icudtl.dat','webview2/locales/zh-CN.pak'])write(r);
+    for (const name of Object.keys(wrapperNotices)) write('wrappers/'+name,fs.readFileSync(path.join(wrapperSource,name)));
     for(const pkg of ['rapidocr_onnxruntime','onnxruntime','numpy','cv2'])write('ocr/python/Lib/site-packages/'+pkg+'/__init__.py');
     function pair(base){for(const k of ['det','rec'])write('ocr/models/'+base+'_'+k+'_infer.onnx',Buffer.alloc(2048,65));}
     pair('ch_PP-OCRv6_medium');write('ocr/models/ch_ppocr_mobile_v2.0_cls_infer.onnx',Buffer.alloc(2048,65));write('ocr/models/ppocr_keys_v6.txt');
@@ -71,7 +73,7 @@ test('CLI stages the same complete list it verifies, including Unicode and notic
     const deletes=[...n.matchAll(/^\s*!insertmacro RemoveOwned "\$INSTDIR\\(.+)"$/gm)].map(m=>m[1]);
     assert.deepEqual(installs,deletes);
     assert.match(n,/CreateDirectory "\$INSTDIR\\libreoffice\\empty directory"/);
-    const plus=["ocr\\文档 O'Brien.txt",'webview2\\msedgewebview2.exe','third-party\\wrappers\\go-pdfium-MIT.txt','third-party\\wrappers\\wazero-Apache-2.0.txt','third-party\\pdfium\\abseil.txt'];
+    const plus=["ocr\\文档 O'Brien.txt",'webview2\\msedgewebview2.exe','third-party\\wrappers\\go-pdfium-MIT.txt','third-party\\wrappers\\wazero-Apache-2.0.txt','third-party\\wrappers\\wazero-NOTICE.txt','third-party\\pdfium\\abseil.txt'];
     for(const name of plus)assert.ok(deletes.includes(name),name);
     assert.doesNotMatch(n,/RMDir\s+\/r|Delete.+\*/i);
     assert.equal(fs.readFileSync(path.join(dest,'ocr',"文档 O'Brien.txt"),'utf8'),'synthetic fixture');
@@ -169,4 +171,45 @@ test('build gate binds SHA256 and Git blob to a canonical P-256 public key',t=>{
     assert.notEqual(run(key),0);
     f.write('sample.wasm','other bytes');
     assert.notEqual(run(key),0);
+});
+
+test('wazero NOTICE must be part of the staged distribution',t=>{
+    const f=fixture(t),dest=path.join(f.root,'notice-payload');
+    const r=f.run('stage',[dest]);assert.equal(r.status,0,r.stderr);
+    const target=path.join(dest,'third-party/wrappers/wazero-NOTICE.txt');
+    assert.ok(fs.existsSync(target),'approved synthetic staging omitted upstream wazero NOTICE');
+    assert.equal(digest(fs.readFileSync(target)),'e6f0c5c151a3ff1eba8f5930a31ec084ca6d7adda43c8675ab81f7d36af50b4f');
+});
+
+
+test('official wrapper texts are byte-pinned, independent of synthetic manifest approval',t=>{
+    assert.deepEqual(Object.keys(wrapperNotices),['go-pdfium-MIT.txt','wazero-Apache-2.0.txt','wazero-NOTICE.txt']);
+    for(const [name,sha] of Object.entries(wrapperNotices))
+        assert.equal(digest(fs.readFileSync(path.join(wrapperSource,name))),sha,name);
+    const original=fs.readFileSync(path.join(wrapperSource,'wazero-NOTICE.txt'));
+    assert.equal(original.length,42);
+    const f=fixture(t),notice='wrappers/wazero-NOTICE.txt';
+    f.del(notice);f.approve();f.fails(/Missing wrapper notice: wazero-NOTICE\.txt/);
+    // A freshly generated synthetic approved manifest still cannot bless changed
+    // attribution text. Include line-ending corruption, not just a stale hash.
+    f.write(notice,Buffer.from(original.toString('utf8').replace(/\n/g,'\r\n')));
+    f.approve();f.fails(/Wrapper notice digest mismatch: wazero-NOTICE\.txt/);
+    f.write(notice,'modified attribution');f.approve();f.fails(/Wrapper notice digest mismatch: wazero-NOTICE\.txt/);
+    f.write(notice,original);f.approve();assert.match(f.ok(),/v6/);
+    for(const name of ['go-pdfium-MIT.txt','wazero-Apache-2.0.txt']){
+        f.write('wrappers/'+name,'tampered license');f.approve();f.fails(new RegExp('Wrapper notice digest mismatch: '+name));
+        f.write('wrappers/'+name,fs.readFileSync(path.join(wrapperSource,name)));f.approve();
+    }
+    assert.match(f.ok(),/v6/);
+});
+
+test('offline manifest cannot omit the automatic wazero attribution',t=>{
+    const f=fixture(t);
+    delete f.release.files['third-party/wrappers/wazero-NOTICE.txt'];
+    const manifest=JSON.stringify(f.release);
+    // Only the disposable synthetic test mirror's approval is recomputed.
+    f.write('third-party/offline-release.json',manifest);
+    f.write('test/desktop/installer/release-lock.json',JSON.stringify({approvedManifestSHA256:digest(manifest)}));
+    f.fails(/Offline file list mismatch/);
+    assert.equal(require('../desktop/installer/release-lock.json').approvedManifestSHA256,null);
 });

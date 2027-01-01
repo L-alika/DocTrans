@@ -6,6 +6,14 @@ const lock = require('./release-lock.json');
 const groups = ['python','rapidocr','onnxruntime','numpy','opencv','models','libreoffice',
     'webview2','webview2-loader','go','frontend','nsis'];
 const releaseFile = 'third-party/offline-release.json';
+// Exact upstream wrapper texts from go-pdfium v1.15.0 and wazero v1.9.0.
+// These are separate from the still-unresolved PDFium engine inventory. A
+// payload's own hashes cannot approve a substitute or truncated legal text.
+const wrapperNotices = Object.freeze({
+    'go-pdfium-MIT.txt':'fd871478ba874c3e1736c691e3ca89a350ab769db6c7aac9818024f912afb488',
+    'wazero-Apache-2.0.txt':'c46f033d017a5af71a1de0105ec56c41bd47f81a0bbdf779fffe316336dc7c1f',
+    'wazero-NOTICE.txt':'e6f0c5c151a3ff1eba8f5930a31ec084ca6d7adda43c8675ab81f7d36af50b4f'
+});
 function sha(file) {
     const stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.nlink !== 1) throw Error('Expected single regular file: '+file);
@@ -53,8 +61,13 @@ function validateRelease(files,need) {
     const manifest=readJSON(need(releaseFile));
     const outstanding=new Set(groups);
     let webviewMajor;
-    const claimed=new Set([...pdf,'pdfium-release.json','offline-release.json',
-        'wrappers/go-pdfium-MIT.txt','wrappers/wazero-Apache-2.0.txt']);
+    const claimed=new Set([...pdf,'pdfium-release.json','offline-release.json']);
+    for (const [name,digest] of Object.entries(wrapperNotices)) {
+        const file='wrappers/'+name;
+        if (sha(need('third-party/'+file))!==digest)
+            throw Error('Wrapper notice digest mismatch: '+name);
+        claimed.add(file);
+    }
     for (const item of manifest.dependencies ?? []) {
         const source=new URL(item.source);
         if (source.protocol!=='https:' || source.username || source.password ||
@@ -114,4 +127,4 @@ if (require.main===module) {
     try {validateBuild(process.argv[2]);}
     catch {console.error('Release blocked: check cached PDFium WASM and formal P-256 public key.');process.exitCode=1;}
 }
-module.exports={validateRelease,verifyBytes,validateBuild,sha,groups};
+module.exports={validateRelease,verifyBytes,validateBuild,sha,groups,wrapperNotices};

@@ -1,7 +1,7 @@
 // Build-time only. This inventory never imports or executes a supplied runtime.
 const fs = require('node:fs');
 const path = require('node:path');
-const {validateRelease,verifyBytes} = require('./release.cjs');
+const {validateRelease,verifyBytes,wrapperNotices} = require('./release.cjs');
 
 const {wasmSHA256:wasmSHA} = require('../../docs/third-party/pdf-render/7309-sources.json');
 const variants = [
@@ -60,11 +60,11 @@ function pe64(file) {
 function planPayload(roots, wrapperDir) {
     const files = new Map(), dirs = new Set();
     for (const prefix of ['ocr','libreoffice','webview2','third-party']) inventory(roots[prefix],prefix,files,dirs);
-    for (const name of ['go-pdfium-MIT.txt','wazero-Apache-2.0.txt']) {
+    for (const name of Object.keys(wrapperNotices)) {
         const p = path.join(wrapperDir,name), rel = 'third-party/wrappers/'+name;
         if ([...files.keys()].some(f=>f.toLowerCase()==='third-party/wrappers') || files.has(rel) || [...dirs].some(d => d.toLowerCase()==='third-party/wrappers'))
             throw Error('Reserved notice directory: third-party/wrappers');
-        if (!fs.lstatSync(wrapperDir).isDirectory() || !fs.lstatSync(p).isFile() || !fs.statSync(p).size) throw Error('Missing wrapper notice: '+name);
+        if (!fs.existsSync(wrapperDir) || !fs.lstatSync(wrapperDir).isDirectory() || !fs.existsSync(p) || !fs.lstatSync(p).isFile() || !fs.statSync(p).size) throw Error('Missing wrapper notice: '+name);
         files.set(rel,p);
     }
     dirs.add('third-party/wrappers');

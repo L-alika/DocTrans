@@ -1,225 +1,445 @@
 package core
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"sort"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"doctrans/desktop/internal/datadir"
 )
 
-// Real-engine end-to-end check for stage 9, opt-in because it needs
-// the Python RapidOCR component, PP-OCR models and sample scans:
+// Opt-in real engine test. Requires explicitly chosen sample scans,
+// an existing output parent, and the already available OCR component:
 //
 //	DOCTRANS_TASK_E2E=1 DOCTRANS_OCR_PYTHON=... \
 //	DOCTRANS_OCR_SERVICE=.../scripts/rapidocr_service.py \
 //	RAPIDOCR_MODEL_DIR=.../models/rapidocr \
 //	DOCTRANS_TASK_SAMPLE_DIR=/path/samples DOCTRANS_TASK_OUT=/tmp/out \
 //	DOCTRANS_TASK_KEYWORD=保管期限 \
-//	go test ./internal/core/ -run TestTaskCenterRealAutomation -v
+//	go test ./internal/core/ -run '^TestTaskCenterRealAutomation$' -v -timeout=22m
 //
-// It proves, with real OCR: (1) a batch interrupted mid-run (suspend
-// + a fresh TaskCenter over the same data directory, as after a
-// program restart) resumes and skips finished files; (2) folder
-// watching converts a dropped file once and does not reprocess it;
-// (3) the double-layer PDF products are indexed and a Chinese keyword
-// search hits with page and context.
-func TestTaskCenterRealAutomation(t *testing.T) {
-	if os.Getenv("DOCTRANS_TASK_E2E") == "" {
-		t.Skip("set DOCTRANS_TASK_E2E=1 to run real task-center automation")
+// No installation is performed. The three selected originals are read-only;
+// the private unique proof directory is retained under the explicitly chosen
+// output parent so the products/checkpoint can be independently reviewed.
+// The child is the current Go test executable, never the actual desktop.
+// It really exits with the data lease held after draining its own OCR resident
+// at a paused checkpoint. This verifies restart persistence, not OnShutdown.
+const childFlag = "DOCTRANS_TASK_E2E_RESTART_CHILD"
+const restartRootEnv = "DOCTRANS_TASK_E2E_RESTART_ROOT"
+const restartTokenEnv = "DOCTRANS_TASK_E2E_RESTART_TOKEN"
+
+type restartSource struct {
+	Path, SHA string
+	Size      int64
+}
+
+func restartRoot(t *testing.T) string {
+	t.Helper()
+	r, token := os.Getenv(restartRootEnv), os.Getenv(restartTokenEnv)
+	if !filepath.IsAbs(r) || len(token) != 32 {
+		t.Fatal("missing private proof root/token")
 	}
-	sampleDir := os.Getenv("DOCTRANS_TASK_SAMPLE_DIR")
-	out := os.Getenv("DOCTRANS_TASK_OUT")
-	keyword := os.Getenv("DOCTRANS_TASK_KEYWORD")
-	if keyword == "" {
-		keyword = "保管期限"
+	if _, e := hex.DecodeString(token); e != nil {
+		t.Fatal("invalid proof token")
 	}
-	if sampleDir == "" || out == "" {
+	b, e := os.ReadFile(filepath.Join(r, "proof-marker"))
+	if e != nil || string(b) != token {
+		t.Fatal("bad proof marker", e)
+	}
+	return r
+}
+func restartHash(t *testing.T, p string) string {
+	t.Helper()
+	f, e := os.Open(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, e = io.Copy(h, f); e != nil {
+		t.Fatal(e)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+func restartPut(t *testing.T, p string, b []byte) {
+	t.Helper()
+	if e := os.WriteFile(p, b, 0600); e != nil {
+		t.Fatal(e)
+	}
+}
+func restartMk(t *testing.T, p string) {
+	t.Helper()
+	if e := os.MkdirAll(p, 0700); e != nil {
+		t.Fatal(e)
+	}
+}
+func prepareRestartRoot(t *testing.T) (string, string) {
+	t.Helper()
+	sample, parent := os.Getenv("DOCTRANS_TASK_SAMPLE_DIR"), os.Getenv("DOCTRANS_TASK_OUT")
+	if sample == "" || parent == "" {
 		t.Fatal("DOCTRANS_TASK_SAMPLE_DIR and DOCTRANS_TASK_OUT are required")
+	}
+	sample, e := filepath.Abs(sample)
+	if e != nil {
+		t.Fatal(e)
+	}
+	parent, e = filepath.Abs(parent)
+	if e != nil {
+		t.Fatal(e)
+	}
+	entries, e := os.ReadDir(sample)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var sources []restartSource
+	for _, v := range entries {
+		st, e := v.Info()
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !st.Mode().IsRegular() || st.Size() == 0 {
+			continue
+		}
+		path := filepath.Join(sample, v.Name())
+		sources = append(sources, restartSource{Path: path, SHA: restartHash(t, path), Size: st.Size()})
+		if len(sources) == 3 {
+			break
+		}
+	}
+	if len(sources) != 3 {
+		t.Fatal("three regular nonempty sample scans are required")
+	}
+	r, e := os.MkdirTemp(parent, "DocTrans-real-restart-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e = filepath.EvalSymlinks(r)
+	if e != nil {
+		t.Fatal(e)
+	}
+	tokenBytes := make([]byte, 16)
+	if _, e = rand.Read(tokenBytes); e != nil {
+		t.Fatal(e)
+	}
+	token := hex.EncodeToString(tokenBytes)
+	restartPut(t, filepath.Join(r, "proof-marker"), []byte(token))
+	b, e := json.MarshalIndent(sources, "", "  ")
+	if e != nil {
+		t.Fatal(e)
+	}
+	restartPut(t, filepath.Join(r, "inputs.json"), b)
+	t.Logf("private real automation proof retained: %s", r)
+	return r, token
+}
+func restartSamples(t *testing.T, root string) []File {
+	t.Helper()
+	b, e := os.ReadFile(filepath.Join(root, "inputs.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var sources []restartSource
+	if e = json.Unmarshal(b, &sources); e != nil || len(sources) != 3 {
+		t.Fatal("invalid source witnesses", e)
+	}
+	var xs []File
+	for _, v := range sources {
+		if !filepath.IsAbs(v.Path) || restartHash(t, v.Path) != v.SHA {
+			t.Fatal("source SHA changed", v.Path)
+		}
+		st, e := os.Lstat(v.Path)
+		if e != nil || !st.Mode().IsRegular() || st.Size() != v.Size {
+			t.Fatal("source identity changed", v.Path, e)
+		}
+		xs = append(xs, File{Path: v.Path, Kind: "图片", Size: st.Size()})
+	}
+	return xs
+}
+func restartExe(root, name string) string {
+	return filepath.Join(root, "slots", strings.Repeat(name, 32), "DocTrans.exe")
+}
+func restartSpec() BatchSpec { return BatchSpec{Op: "ocr", Ocr: OcrOptions{DPI: 300, Deskew: true}} }
+func restartWait(t *testing.T, c *TaskCenter, id string, want int, paused bool) BatchTask {
+	t.Helper()
+	until := time.Now().Add(5 * time.Minute)
+	for time.Now().Before(until) {
+		got, ok := c.Get(id)
+		if !ok {
+			t.Fatal("missing task")
+		}
+		if got.Status == "failed" || got.Failed > 0 {
+			t.Fatalf("real task failed: %+v", got)
+		}
+		if paused && got.Status == "paused" && got.Running == 0 && got.Done == want && got.Pending == 3-want {
+			return got
+		}
+		if !paused && got.Status == "done" && got.Done == want && got.Running == 0 {
+			return got
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	got, _ := c.Get(id)
+	t.Fatalf("task did not reach checkpoint: %+v", got)
+	return BatchTask{}
+}
+
+type restartWitness struct {
+	ID, Path, SHA, RecordedSHA    string
+	ModTime                       time.Time
+	Attempts, OwnerPID, EnginePID int
+}
+
+var restartLease *datadir.Lease
+
+func TestTaskCenterRealAutomationRestartChild(t *testing.T) {
+	if os.Getenv(childFlag) != "yes" {
+		t.Skip("QA-only child")
+	}
+	root := restartRoot(t)
+	xs := restartSamples(t, root)
+	data := filepath.Join(root, datadir.DataName)
+	var e error
+	restartLease, e = datadir.Open(restartExe(root, "a"), data, strings.Repeat("c", 32))
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Leave this lease open until the actual child process exits.
+	if bad, err := datadir.Open(restartExe(root, "b"), data, strings.Repeat("c", 32)); err == nil {
+		bad.Close()
+		t.Fatal("second slot acquired active root")
+	}
+	center, e := NewTaskCenter(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	successful := false
+	defer func() {
+		if !successful {
+			center.Close()
+		}
+	}()
+	engCh := make(chan *residentEngine, 1)
+	center.engineFactory = func() (OcrEngine, error) {
+		eng, err := StartOcrEngine()
+		if err == nil {
+			engCh <- eng.(*residentEngine)
+		}
+		return eng, err
+	}
+	parked := make(chan struct{})
+	var once sync.Once
+	center.SetHooks(nil, func(_ string) { once.Do(func() { center.SuspendAll(); close(parked) }) })
+	restartMk(t, filepath.Join(root, "products"))
+	batch, e := center.Create("Native real restart", restartSpec(), xs, filepath.Join(root, "products"), false, "manual")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = center.Start(batch.ID); e != nil {
+		t.Fatal(e)
+	}
+	select {
+	case <-parked:
+	case <-time.After(5 * time.Minute):
+		t.Fatal("no first-item checkpoint")
+	}
+	before := restartWait(t, center, batch.ID, 1, true)
+	it := before.Items[0]
+	st, e := os.Stat(it.OutputPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	sha := restartHash(t, it.OutputPath)
+	if sha != it.OutputSHA256 || it.Attempts != 1 {
+		t.Fatal("invalid recorded product")
+	}
+	eng := <-engCh
+	pid := eng.cmd.Process.Pid
+	w := restartWitness{ID: batch.ID, Path: it.OutputPath, SHA: sha, RecordedSHA: it.OutputSHA256, ModTime: st.ModTime(), Attempts: it.Attempts, OwnerPID: os.Getpid(), EnginePID: pid}
+	// QA-only explicit close of our resident child, while the real worker
+	// is paused between files. Not a claim about product OnShutdown.
+	eng.Close()
+	if eng.cmd.ProcessState == nil || (runtime.GOOS == "windows" && !eng.cmd.ProcessState.Exited()) || ocrProcessActive.Load() {
+		t.Fatal("resident child not reaped/released", pid)
+	}
+	j, e := json.MarshalIndent(w, "", "  ")
+	if e != nil {
+		t.Fatal(e)
+	}
+	restartPut(t, filepath.Join(root, "checkpoint.json"), j)
+	t.Logf("old process=%d own resident=%d reaped=true lease-held=true task=%s done=%d pending=%d original SHA=%s", w.OwnerPID, pid, batch.ID, before.Done, before.Pending, sha)
+	restartSamples(t, root)
+	successful = true
+}
+func TestTaskCenterRealAutomation(t *testing.T) {
+	if os.Getenv("DOCTRANS_TASK_E2E") != "1" {
+		t.Skip("opt-in actual component test")
 	}
 	if st := CheckOcr(); !st.Ready {
 		t.Fatal(st.Message)
 	}
-	entries, err := os.ReadDir(sampleDir)
-	if err != nil {
-		t.Fatal(err)
+	root, token := prepareRestartRoot(t)
+	xs := restartSamples(t, root)
+	for _, n := range []string{"a", "b"} {
+		p := restartExe(root, n)
+		restartMk(t, filepath.Dir(p))
+		restartPut(t, p, []byte("synthetic path witness, not executable"))
 	}
-	var samples []File
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	data := filepath.Join(root, datadir.DataName)
+	restartMk(t, data)
+	restartPut(t, filepath.Join(data, datadir.IdentityName), []byte(strings.Repeat("c", 32)+"\n"))
+	self, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, "-test.run=^TestTaskCenterRealAutomationRestartChild$", "-test.v", "-test.timeout=6m30s")
+	quietComponentProcess(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Env = append(os.Environ(), childFlag+"=yes", restartRootEnv+"="+root, restartTokenEnv+"="+token)
+	output, e := cmd.CombinedOutput()
+	restartPut(t, filepath.Join(root, "child.log"), output)
+	t.Logf("actual child output:\n%s", output)
+	if e != nil {
+		t.Fatal("old OS process failed", e)
+	}
+	raw, e := os.ReadFile(filepath.Join(root, "checkpoint.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var w restartWitness
+	if e = json.Unmarshal(raw, &w); e != nil {
+		t.Fatal(e)
+	}
+	if w.OwnerPID == os.Getpid() || w.EnginePID <= 0 || w.SHA != w.RecordedSHA {
+		t.Fatal("invalid separate-process witness", w)
+	}
+	lease, e := datadir.Open(restartExe(root, "b"), data, strings.Repeat("c", 32))
+	if e != nil {
+		t.Fatal("new slot refused after child exit", e)
+	}
+	defer lease.Close()
+	center, e := NewTaskCenter(data)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer center.Close()
+	old := restartWait(t, center, w.ID, 1, true)
+	st, e := os.Stat(w.Path)
+	if e != nil || !st.ModTime().Equal(w.ModTime) || restartHash(t, w.Path) != w.SHA || old.Items[0].Attempts != w.Attempts {
+		t.Fatal("first product changed", e)
+	}
+	var engines atomic.Int32
+	center.engineFactory = func() (OcrEngine, error) { engines.Add(1); return StartOcrEngine() }
+	parked := make(chan error, 1)
+	var once sync.Once
+	center.SetHooks(nil, func(_ string) { once.Do(func() { parked <- center.Control(w.ID, "pause") }) })
+	if e = center.Control(w.ID, "resume"); e != nil {
+		t.Fatal(e)
+	}
+	select {
+	case e = <-parked:
+		if e != nil {
+			t.Fatal(e)
 		}
-		info, _ := e.Info()
-		samples = append(samples, File{
-			Path: filepath.Join(sampleDir, e.Name()), Kind: "图片", Size: info.Size()})
+	case <-time.After(5 * time.Minute):
+		t.Fatal("no second-item checkpoint")
 	}
-	sort.Slice(samples, func(i, j int) bool { return samples[i].Path < samples[j].Path })
-	if len(samples) < 3 {
-		t.Fatalf("need at least 3 samples, got %d", len(samples))
+	middle := restartWait(t, center, w.ID, 2, true)
+	it2 := middle.Items[1]
+	s2 := restartHash(t, it2.OutputPath)
+	st2, e := os.Stat(it2.OutputPath)
+	if e != nil || s2 != it2.OutputSHA256 {
+		t.Fatal("bad second product")
 	}
-	dataDir := filepath.Join(out, "data")
-	os.MkdirAll(dataDir, 0700)
-	spec := BatchSpec{Op: "ocr", Ocr: OcrOptions{DPI: 300, Deskew: true}}
-
-	// (1) Interrupt mid-batch, "restart", resume skipping done files.
-	center, err := NewTaskCenter(dataDir)
-	if err != nil {
-		t.Fatal(err)
+	if e = center.Control(w.ID, "resume"); e != nil {
+		t.Fatal(e)
 	}
-	task, err := center.Create("真实样本 OCR", spec, samples, out, false, "manual")
-	if err != nil {
-		t.Fatal(err)
+	done := restartWait(t, center, w.ID, 3, false)
+	st, e = os.Stat(w.Path)
+	if e != nil || !st.ModTime().Equal(w.ModTime) || restartHash(t, w.Path) != w.SHA || done.Items[0].Attempts != 1 {
+		t.Fatal("first product redone")
 	}
-	if err := center.Start(task.ID); err != nil {
-		t.Fatal(err)
+	st, e = os.Stat(it2.OutputPath)
+	if e != nil || !st.ModTime().Equal(st2.ModTime()) || restartHash(t, it2.OutputPath) != s2 || done.Items[1].Attempts != 1 || engines.Load() != 1 {
+		t.Fatal("same-center pause resumed with wrong engine/product", engines.Load())
 	}
-	deadline := time.Now().Add(5 * time.Minute)
-	for {
-		got, _ := center.Get(task.ID)
-		if got.Status == "paused" {
-			t.Fatalf("task paused before first file (OCR component?): %s", got.Message)
+	for _, it := range done.Items {
+		if restartHash(t, it.OutputPath) != it.OutputSHA256 || it.Attempts != 1 {
+			t.Fatal("bad done item", it)
 		}
-		if got.Done >= 1 || got.Status == "done" || got.Status == "failed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("first file never finished: %+v", got)
-		}
-		time.Sleep(20 * time.Millisecond)
+		t.Logf("product %s SHA=%s attempts=%d", it.OutputPath, it.OutputSHA256, it.Attempts)
 	}
-	center.SuspendAll()
-	// Wait until the runner is parked between files, then abandon
-	// this center exactly like a program exit would.
-	for {
-		got, _ := center.Get(task.ID)
-		if got.Running == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("runner never parked: %+v", got)
-		}
-		time.Sleep(20 * time.Millisecond)
+	t.Logf("new OS parent=%d stable root reacquired, 1/3->2/3 pause->3/3 done, same runner engine launches=%d", os.Getpid(), engines.Load())
+	center.SetHooks(nil, nil)
+	watchSrc, watchOut := filepath.Join(root, "watch-src"), filepath.Join(root, "watch-out")
+	restartMk(t, watchSrc)
+	restartMk(t, watchOut)
+	watch, e := NewWatchService(data, center)
+	if e != nil {
+		t.Fatal(e)
 	}
-	before, _ := center.Get(task.ID)
-	doneBefore := before.Done
-	mtimes := map[string]time.Time{}
-	for _, item := range before.Items {
-		if item.Status == "done" {
-			info, err := os.Stat(item.OutputPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			mtimes[item.OutputPath] = info.ModTime()
-		}
+	rule, e := watch.SaveRule(WatchRule{Name: "Native watch", SourceDir: watchSrc, OutputDir: watchOut, Spec: restartSpec(), Enabled: true, IncludeSubdirs: true, ScanIntervalSec: 2, StableScans: 1, MaxAttempts: 2, Disposition: "keep"})
+	if e != nil {
+		t.Fatal(e)
 	}
-	t.Logf("interrupted: status=%s done=%d/%d", before.Status, doneBefore, len(samples))
-
-	center2, err := NewTaskCenter(dataDir)
-	if err != nil {
-		t.Fatal(err)
+	b, e := os.ReadFile(xs[0].Path)
+	if e != nil {
+		t.Fatal(e)
 	}
-	recovered, ok := center2.Get(task.ID)
-	if !ok {
-		t.Fatal("task lost after restart")
+	dropped := filepath.Join(watchSrc, filepath.Base(xs[0].Path))
+	restartPut(t, dropped, b)
+	if n, e := watch.ScanNow(rule.ID); e != nil || n != 1 {
+		t.Fatal("watch submit", n, e)
 	}
-	t.Logf("recovered: status=%s done=%d pending=%d message=%s",
-		recovered.Status, recovered.Done, recovered.Pending, recovered.Message)
-	if recovered.Status != "done" {
-		if err := center2.Control(task.ID, "resume"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	done := func() BatchTask {
-		deadline := time.Now().Add(5 * time.Minute)
-		for {
-			got, _ := center2.Get(task.ID)
-			if got.Status == "done" || got.Status == "failed" {
-				return got
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("resumed task stuck: %+v", got)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-	if done.Status != "done" || done.Done != len(samples) {
-		t.Fatalf("resumed task=%+v", done)
-	}
-	for path, mtime := range mtimes {
-		info, err := os.Stat(path)
-		if err != nil || !info.ModTime().Equal(mtime) {
-			t.Fatalf("finished product was redone: %s", path)
-		}
-	}
-	t.Logf("resumed and finished: %s", done.Message)
-
-	// (2) Folder watching converts once, never twice.
-	watchSrc := filepath.Join(out, "watch-src")
-	watchOut := filepath.Join(out, "watch-out")
-	os.MkdirAll(watchSrc, 0700)
-	watch, err := NewWatchService(dataDir, center2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rule, err := watch.SaveRule(WatchRule{
-		Name: "真实样本监控", SourceDir: watchSrc, OutputDir: watchOut,
-		Spec: spec, Enabled: true, IncludeSubdirs: true,
-		ScanIntervalSec: 2, StableScans: 1, MaxAttempts: 2, Disposition: "keep",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(samples[0].Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dropped := filepath.Join(watchSrc, filepath.Base(samples[0].Path))
-	if err := os.WriteFile(dropped, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := watch.ScanNow(rule.ID); err != nil || n != 1 {
-		t.Fatalf("watch submit n=%d err=%v", n, err)
-	}
-	deadline = time.Now().Add(5 * time.Minute)
-	for center2.AnyRunning() {
-		if time.Now().After(deadline) {
-			t.Fatal("watch task never finished")
+	until := time.Now().Add(5 * time.Minute)
+	for center.AnyRunning() {
+		if time.Now().After(until) {
+			t.Fatal("watch did not finish")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	tasksBefore := len(center2.List())
-	if n, err := watch.ScanNow(rule.ID); err != nil || n != 0 {
-		t.Fatalf("watch reprocessed done file: n=%d err=%v", n, err)
-	}
-	if len(center2.List()) != tasksBefore {
-		t.Fatal("watch created a duplicate task")
+	n0 := len(center.List())
+	if n, e := watch.ScanNow(rule.ID); e != nil || n != 0 || len(center.List()) != n0 {
+		t.Fatal("duplicate watch", n, e)
 	}
 	products, _ := filepath.Glob(filepath.Join(watchOut, "*.pdf"))
-	if len(products) != 1 {
-		t.Fatalf("watch products=%v", products)
+	if len(products) != 1 || restartHash(t, dropped) != restartHash(t, xs[0].Path) {
+		t.Fatal("watch original/product mismatch", products)
 	}
-	t.Logf("watch product: %s (no duplicate on rescan)", products[0])
-
-	// (3) Full-text index over the double-layer products.
-	index, err := NewFulltextIndex(dataDir)
-	if err != nil {
-		t.Fatal(err)
+	t.Logf("watch exactly once: %s SHA=%s", products[0], restartHash(t, products[0]))
+	index, e := NewFulltextIndex(data)
+	if e != nil {
+		t.Fatal(e)
 	}
-	res, err := index.IndexDir(done.OutputDir, func(step string) { t.Log(step) })
-	if err != nil {
-		t.Fatal(err)
+	res, e := index.IndexDir(done.OutputDir, nil)
+	if e != nil || res.Indexed != 3 {
+		t.Fatal("index result", res, e)
 	}
-	t.Logf("index: %+v stats=%+v", res, index.Stats())
-	if res.Indexed == 0 {
-		t.Fatalf("nothing indexed: %+v", res)
+	keyword := os.Getenv("DOCTRANS_TASK_KEYWORD")
+	if keyword == "" {
+		keyword = "保管期限"
 	}
-	got := index.Search(keyword, 10)
-	t.Logf("search %q: total=%d", keyword, got.Total)
-	for _, hit := range got.Hits {
-		t.Logf("hit %s page %d: %s", hit.Name, hit.Page, hit.Snippet)
+	hits := index.Search(keyword, 10)
+	if hits.Total == 0 || !strings.Contains(hits.Hits[0].Snippet, keyword) {
+		t.Fatal("keyword not found", hits)
 	}
-	if got.Total == 0 || !strings.Contains(got.Hits[0].Snippet, keyword) {
-		t.Fatalf("keyword %q not found in indexed text: %+v", keyword, got)
+	t.Logf("indexed=%d hits=%d first page=%d", res.Indexed, hits.Total, hits.Hits[0].Page)
+	restartSamples(t, root)
+	final, e := json.MarshalIndent(done, "", "  ")
+	if e != nil {
+		t.Fatal(e)
 	}
+	restartPut(t, filepath.Join(root, "completed.json"), final)
 }

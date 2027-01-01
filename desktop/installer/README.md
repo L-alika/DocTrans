@@ -8,7 +8,7 @@
 
 1. `pdfium-release.json` 的 `wasmSHA256`、`wasmGitBlob`、`engineRevision`、`source` 逐字匹配仓库 `7309-sources.json`。`engine` 和 `components` 是非空数组，成员为 `id`、`file`、`sha256`。文件名固定 `pdfium/<id>.txt`，内容按索引的原文或指定头部核对。`engine` 放引擎，`components` 覆盖全部 candidate 和实际采用的 conditional。其余 conditional 在 `excluded` 中逐项写 `id`、`reason` 和构建证据出处。禁止重复、跨角色替代或仅用包装层声明。证据不足时维持阻塞。
 2. `offline-release.json` 的 `dependencies` 数组按组列 `group`、`version`、`source`（HTTPS 官方来源）和 `notices`（`dependencies/<group>/` 内非空 .txt 或 .md 相对路径数组）。必备组为 `python`、`rapidocr`、`onnxruntime`、`numpy`、`opencv`、`models`、`libreoffice`、`webview2`、`webview2-loader`、`go`、`frontend`、`nsis`。组合清单必须展开到各实际依赖和权重。WebView2 版本为四段产品版本。审核每项出处、可再分发性和附带义务，包括源码提供、补丁、商标、字体与数据文件。检查器无法替代这部分审查。
-3. `offline-release.json` 的 `files` 是完整路径到小写 SHA-256 的对象，路径以 `ocr/`、`libreoffice/`、`webview2/`、`third-party/` 开头，包含其他清单、声明和自动加入的 `third-party/wrappers/go-pdfium-MIT.txt` 与 `third-party/wrappers/wazero-Apache-2.0.txt`。只排除该 JSON 自身。采用发行机实际字节，避免 Git 自动换行造成漂移。保持源文件只读。检查完材料后须经单独代码审查，才能将此 JSON 原始字节的 SHA-256 固定到仓库。复制后逐项复核。
+3. `offline-release.json` 的 `files` 是完整路径到小写 SHA-256 的对象，路径以 `ocr/`、`libreoffice/`、`webview2/`、`third-party/` 开头，包含其他清单、声明和自动加入的 `third-party/wrappers/go-pdfium-MIT.txt`、`third-party/wrappers/wazero-Apache-2.0.txt` 与 `third-party/wrappers/wazero-NOTICE.txt`。三份原文均从对应锁定上游版本固定 SHA-256，少项、被替换或换行字节漂移都阻断；不能用审批清单自身的哈希替代原文核验。只排除该 JSON 自身。采用发行机实际字节，避免 Git 自动换行造成漂移。保持源文件只读。检查完材料后须经单独代码审查，才能将此 JSON 原始字节的 SHA-256 固定到仓库。复制后逐项复核。
 4. 此锁只覆盖输入载荷和声明，构建后的应用与签名需另存指纹。产品验收、签名和发布需单独授权。不能用手写的占位声明、跳过检查的测试包或已有系统组件代替验收。
 
 
