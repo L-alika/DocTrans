@@ -24,6 +24,17 @@ var renderPoolOnce sync.Once
 var renderPool pdfium.Pool
 var renderPoolErr error
 
+// Reuse the same single, offline worker for rendering and logical page text.
+func localPDFWorker() (pdfium.Pdfium, error) {
+	renderPoolOnce.Do(func() {
+		renderPool, renderPoolErr = webassembly.Init(webassembly.Config{MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig()})
+	})
+	if renderPoolErr != nil {
+		return nil, fmt.Errorf("本地 PDF 组件不可用：%w", renderPoolErr)
+	}
+	return renderPool.GetInstance(30 * time.Second)
+}
+
 func visitPDFPages(file File, dpi int, preserveText bool, step func(string), cancelled func() bool, visit func(image.Image, float64, float64) error) error {
 	if dpi == 0 {
 		dpi = 200
@@ -38,13 +49,7 @@ func visitPDFPages(file File, dpi int, preserveText bool, step func(string), can
 	if err != nil {
 		return err
 	}
-	renderPoolOnce.Do(func() {
-		renderPool, renderPoolErr = webassembly.Init(webassembly.Config{MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig()})
-	})
-	if renderPoolErr != nil {
-		return fmt.Errorf("本地整页渲染组件不可用，未转换：%w", renderPoolErr)
-	}
-	instance, err := renderPool.GetInstance(30 * time.Second)
+	instance, err := localPDFWorker()
 	if err != nil {
 		return err
 	}

@@ -1,21 +1,33 @@
 <script setup lang="ts">
-import {computed,ref,onMounted,onBeforeUnmount,shallowRef} from 'vue'
+import {computed,ref,onMounted,onBeforeUnmount,shallowRef,nextTick} from 'vue'
 import {RotateCw,Trash2,Undo2,X,ChevronLeft,ChevronRight} from 'lucide-vue-next'
 import {getDocument,GlobalWorkerOptions,type PDFDocumentProxy,type PDFDocumentLoadingTask} from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import Thumbnail from './Thumbnail.vue'
 import {desktop} from './bridge'
+import {planPageMove,type PageEdit,type Destination} from './pageMove'
 
 GlobalWorkerOptions.workerSrc=worker
 const props=defineProps<{id:number;images:boolean}>()
 const emit=defineEmits<{close:[]}>()
-type Item={Page:number;Turn:number}
+type Item=PageEdit
 const format=ref<'pdf'|'png'|'jpeg'>(props.images?'png':'pdf')
 const dpi=ref(150),cancelling=ref(false),exporting=ref(false),done=ref(0),total=ref(0)
 const dialog=ref<HTMLDialogElement>()
 const doc=shallowRef<PDFDocumentProxy>()
 const pages=ref<Item[]>([]), selected=ref<number[]>([]), offset=ref(0)
-const history=ref<Item[][]>([])
+const history=ref<{pages:Item[];selected:number[];offset:number}[]>([])
+const moving=ref(false),destination=ref<Destination>('after'),anchor=ref('')
+const moveButton=ref<HTMLButtonElement>(),destinationSelect=ref<HTMLSelectElement>(),rangeInput=ref<HTMLInputElement>()
+const movePlan=computed(()=>moving.value ? planPageMove(pages.value,selected.value,destination.value,anchor.value) : undefined)
+const moveHint=computed(()=>{
+ const p=movePlan.value
+ if(!p)return ''
+ if(!p.ok)return p.reason
+ if(!p.changed)return '已在该位置，无需移动。'
+ return '将按当前相对顺序移至第 '+(p.start+1)+(p.count>1?' 至 '+(p.start+p.count)+' 位。':' 位。')
+})
+
 const limit=12, visible=computed(()=>pages.value.slice(offset.value,offset.value+limit))
 const message=ref('正在读取 PDF…'),busy=ref(false),drag=ref(0),range=ref('')
 const request=new AbortController()
@@ -37,13 +49,37 @@ onMounted(async()=>{
 })
 onBeforeUnmount(()=>{closed=true;request.abort();void loading?.destroy()})
 function saveStep(){
- history.value.push(pages.value.map(p=>({...p})))
+ history.value.push({pages:pages.value.map(p=>({...p})),selected:[...selected.value],offset:offset.value})
  if(history.value.length>20)history.value.shift()
  message.value=''
 }
 function undo(){
  const last=history.value.pop()
- if(last){pages.value=last;selected.value=[];message.value=''}
+ if(last){pages.value=last.pages;selected.value=last.selected;offset.value=last.offset;moving.value=false;message.value='已撤销上一步'}
+}
+async function toggleMove(){
+ if(moving.value){closeMove();return}
+ moving.value=true;anchor.value='';destination.value='after'
+ await nextTick()
+ destinationSelect.value?.focus()
+}
+function closeMove(){
+ moving.value=false
+ void nextTick(()=>(moveButton.value&&!moveButton.value.disabled?moveButton.value:rangeInput.value)?.focus())
+}
+function applyMove(){
+ const p=movePlan.value
+ if(!p?.ok||!p.changed||busy.value)return
+ saveStep()
+ pages.value=p.pages
+ offset.value=Math.floor(p.start/limit)*limit
+ message.value='已移动 '+p.count+' 页，可撤销；另存后才会生成新文件。'
+ closeMove()
+}
+function cancelDialog(){
+ if(busy.value)return
+ if(moving.value){closeMove();return}
+ emit('close')
 }
 function rotate(){
  saveStep()
@@ -137,7 +173,7 @@ async function output(only:boolean){
 }
 </script>
 <template>
-<dialog ref="dialog" aria-label="页面管理" @cancel.prevent="!busy&&emit('close')">
+<dialog ref="dialog" aria-label="页面管理" @cancel.prevent="cancelDialog">
  <div class="bar"><b>{{images?'PDF 转图片':'页面管理'}}</b>
  <select aria-label="输出格式" v-model="format" :disabled="busy">
  <option value="pdf">PDF</option><option value="png">PNG 无损</option><option value="jpeg">JPG 轻量</option>
@@ -148,12 +184,28 @@ async function output(only:boolean){
  <button class="end" :disabled="busy" aria-label="关闭页面管理" @click="emit('close')"><X/></button></div>
  <fieldset :disabled="busy||!pages.length">
  <div class="bar">
- <input v-model="range" aria-label="原页码" placeholder="原页码 1,3-5" @keydown.enter="choose"/>
+ <input ref="rangeInput" v-model="range" aria-label="原页码" placeholder="原页码 1,3-5" @keydown.enter="choose"/>
  <button @click="choose">选中</button>
  <button @click="selected=selected.length?[]:pages.map(p=>p.Page)">{{selected.length?'清空选择':'全选'}}</button>
+ <button ref="moveButton" :disabled="!moving&&(!selected.length||selected.length===pages.length)" :aria-expanded="moving" aria-controls="page-move-panel" @click="toggleMove">移动选中页</button>
  <button :disabled="!selected.length" @click="rotate"><RotateCw/>旋转</button>
  <button :disabled="!selected.length||selected.length===pages.length" @click="remove"><Trash2/>删除</button>
  <button :disabled="!history.length" @click="undo"><Undo2/>撤销</button>
+ </div>
+ <div v-if="moving" id="page-move-panel" role="group" aria-label="移动选中页" class="move-panel" @keydown.esc.stop.prevent="closeMove">
+ <div class="bar">
+ <span>移动 {{selected.length}} 页到</span>
+ <select ref="destinationSelect" v-model="destination" aria-label="目标位置">
+ <option value="first">开头</option><option value="last">末尾</option>
+ <option value="before">指定页之前</option><option value="after">指定页之后</option>
+ </select>
+ <label class="anchor" v-if="destination==='before'||destination==='after'">原页码
+ <input v-model="anchor" aria-label="目标原页码" inputmode="numeric" placeholder="例如 24" @keydown.enter.prevent="applyMove"/>
+ </label>
+ <button class="primary" :disabled="!movePlan?.ok||!movePlan.changed" @click="applyMove">确认移动</button>
+ <button @click="closeMove">取消移动</button>
+ </div>
+ <p role="status">{{moveHint}}</p>
  </div>
  <div class="grid" v-if="doc">
  <article v-for="(p,i) in visible" :key="p.Page" :class="{chosen:selected.includes(p.Page)}"
@@ -162,7 +214,7 @@ async function output(only:boolean){
  <Thumbnail :doc="doc" :page="p.Page" :turn="p.Turn"/></label>
  <div class="bar">
  <button :disabled="offset+i===0" aria-label="前移" @click="move(offset+i,offset+i-1)"><ChevronLeft/></button>
- <span>原 {{p.Page}} {{p.Turn?p.Turn+'°':''}}</span>
+ <span :title="'当前位置 '+(offset+i+1)+' · 原第 '+p.Page+' 页'">{{offset+i+1}} · 原 {{p.Page}}{{p.Turn?' / '+p.Turn+'°':''}}</span>
  <button :disabled="offset+i===pages.length-1" aria-label="后移" @click="move(offset+i,offset+i+1)"><ChevronRight/></button>
  </div></article></div>
  <div class="bar">
@@ -179,7 +231,7 @@ async function output(only:boolean){
  <progress :value="done" :max="total" aria-label="导出进度"/>
  <button :disabled="cancelling" @click="cancelling=true">{{cancelling?'正在取消…':'取消导出'}}</button>
  </div>
- <p role="status">{{message||'拖动排序，勾选后可批量操作。按当前顺序导出，关闭后放弃未保存的调整。'}}</p>
+ <p role="status">{{message||'缩略图标注「当前位置 · 原页码」。可拖动单页，或勾选多页一起移动，另存时不会更改原文件。'}}</p>
 </dialog>
 </template>
 <style scoped>
@@ -198,7 +250,12 @@ article{background:var(--paper);border:2px solid transparent;border-radius:10px;
 article.chosen{border-color:var(--red);background:var(--tint)}
 article .bar{justify-content:space-between;font-size:12px;gap:0;margin:0}
 article button{border:none;background:none;padding:0 4px}
-label{display:grid;place-items:center;position:relative;height:160px;cursor:pointer}
-label input{position:absolute;left:6px;top:6px;width:17px;min-height:17px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.move-panel{padding:10px 12px;margin-bottom:10px;border:1px solid var(--edge);border-radius:10px}
+.move-panel .bar{margin:0}
+.move-panel p{margin:6px 0 0}
+.anchor{display:inline-flex;align-items:center;gap:6px}.anchor input{width:76px}
+article label{display:grid;place-items:center;position:relative;height:160px;cursor:pointer}
+article label input{position:absolute;left:6px;top:6px;width:17px;min-height:17px}
 p{overflow-wrap:anywhere;font-size:13px;user-select:text}
 </style>
