@@ -3,7 +3,7 @@ import {computed, ref, watch} from 'vue'
 import {desktop,type PresetOptions,type PresetShelf,type PresetAction,type ConversionPreset} from './bridge'
 import {tools} from './conversionDesk'
 
-const props=defineProps<{draft:PresetOptions|null;busy:boolean}>()
+const props=defineProps<{draft:PresetOptions|null;invalidDraft?:boolean;busy:boolean}>()
 const emit=defineEmits<{apply:[p:ConversionPreset]}>()
 const shelf=ref<PresetShelf|null>(null), selection=ref(''), name=ref('')
 const waiting=ref(false), feedback=ref(''), problem=ref('')
@@ -86,7 +86,7 @@ async function mutate(action:PresetAction){
       <label>新方案名称<input v-model="name" maxlength="96" placeholder="例如：归档扫描件" :disabled="locked" @keydown.enter.prevent="!$event.isComposing && mutate('create')"></label>
       <button :disabled="locked||!name.trim()" @click="mutate('create')">保存为新方案</button>
     </div>
-    <p v-else-if="shelf?.state==='ready'">选择有可调参数的处理方式后，可以保存新方案。</p>
+    <p v-else-if="shelf?.state==='ready'">{{invalidDraft?'修正当前参数后即可保存方案。':'选择有可调参数的处理方式后，可以保存新方案。'}}</p>
     <p v-if="feedback" role="status">{{feedback}}</p>
     <div v-if="problem" class="warn" role="alert">{{problem}} <button :disabled="locked" @click="refresh">刷新方案</button></div>
   </div>

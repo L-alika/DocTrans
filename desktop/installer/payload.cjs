@@ -1,7 +1,7 @@
 // Build-time only. This inventory never imports or executes a supplied runtime.
 const fs = require('node:fs');
 const path = require('node:path');
-const {validateRelease,verifyBytes,wrapperNotices} = require('./release.cjs');
+const {validateRelease,verifyBytes,verifyWebViewVersion,wrapperNotices} = require('./release.cjs');
 
 const {wasmSHA256:wasmSHA} = require('../../docs/third-party/pdf-render/7309-sources.json');
 const variants = [
@@ -98,8 +98,8 @@ function planPayload(roots, wrapperDir) {
     exe('webview2/msedge.dll'); need('webview2/icudtl.dat'); need('webview2/resources.pak');
     if (![...files.keys()].some(p=>/^webview2\/locales\/[^/]+\.pak$/i.test(p)&&valid(p))) throw Error('Missing Fixed Version WebView2 locales/*.pak');
 
-    const {expected,webviewMajor}=validateRelease(files,need);
-    return {files,dirs,model:variant[0],expected,webviewMajor};
+    const {expected,webviewVersion,webviewMajor}=validateRelease(files,need);
+    return {files,dirs,model:variant[0],expected,webviewVersion,webviewMajor};
 }
 // Generate both directions from one immutable staged file list. Never glob or
 // recursively delete the chosen install directory, even when it contains leftovers.
@@ -142,9 +142,10 @@ function main(args) {
         for (const [rel,src] of plan.files) fs.copyFileSync(src,path.join(dest,rel),fs.constants.COPYFILE_EXCL);
         const copies=new Map([...plan.files.keys()].map(rel=>[rel,path.join(dest,rel)]));
         verifyBytes(copies,plan.expected);
+        verifyWebViewVersion(copies,plan.webviewVersion);
         fs.writeFileSync(path.join(dest,'components.nsh'),nsisPlan(plan),{flag:'wx'});
     }
-    console.log('Offline payload layout OK: '+plan.model+', '+plan.files.size+' component files. Not runtime or clean-machine acceptance.');
+    console.log('Offline payload layout OK: '+plan.model+', '+plan.files.size+' component files; declared/checked Fixed Version WebView2 '+plan.webviewVersion+'. Not runtime or clean-machine acceptance.');
 }
 if (require.main===module) try { main(process.argv.slice(2)); } catch (e) { console.error('Offline payload blocked: '+e.message); process.exitCode=1; }
 module.exports={planPayload,nsisPlan,main,wasmSHA};

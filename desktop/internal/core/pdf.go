@@ -3,14 +3,12 @@ package core
 import (
 	"errors"
 	"fmt"
-	"image"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
-	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
@@ -24,22 +22,6 @@ type Result struct {
 	Done, Failed int
 	Products     []BatchProduct `json:",omitempty"`
 	NoGain       bool           `json:",omitempty"`
-}
-
-func checkImage(path string) error {
-	f, e := os.Open(path)
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	c, format, e := image.DecodeConfig(f)
-	if e != nil || (format != "png" && format != "jpeg") {
-		return errors.New("无效的 PNG 或 JPEG")
-	}
-	if c.Width <= 0 || c.Height <= 0 || int64(c.Width)*int64(c.Height) > 80000000 {
-		return errors.New("单张图片超过 8000 万像素或尺寸无效")
-	}
-	return nil
 }
 
 // Rewriting a PDF changes its signed byte ranges. Inspect parsed objects
@@ -157,6 +139,13 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 	default:
 		return Result{}, errors.New("未知操作")
 	}
+	var photos *photoPDF
+	if op == "images" {
+		photos, err = newPhotoPDF()
+		if err != nil {
+			return Result{}, err
+		}
+	}
 	paths := make([]string, len(files))
 	expected := 0
 	for i, f := range files {
@@ -171,7 +160,7 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 			if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
 				return Result{}, errors.New("图片转 PDF 仅支持 JPG、PNG，请单独添加图片")
 			}
-			if e := checkImage(f.Path); e != nil {
+			if e := photos.add(f); e != nil {
 				return Result{}, fmt.Errorf("%s：%w", filepath.Base(f.Path), e)
 			}
 			expected++
@@ -208,8 +197,7 @@ func Convert(files []File, op, parent string, step func(string)) (result Result,
 	step("正在生成 PDF…")
 	switch op {
 	case "images":
-		imp := pdfcpu.DefaultImportConfig()
-		e = api.ImportImagesFile(paths, out, imp, nil)
+		e = photos.write(out)
 	case "merge":
 		e = api.MergeCreateFile(paths, out, false, nil)
 	case "split":
