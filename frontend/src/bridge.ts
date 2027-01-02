@@ -40,6 +40,11 @@ export type BatchSpec = {
   Op:string; ConvertOp:string
   Image:ImageOptions; Ocr:OcrOptions; Ofd:OfdOptions; Office:OfficeOptions; Table:TableOptions
 }
+// Request shape; the persisted BatchTask.Spec still contains all native fields.
+export type QueueInputSpec =
+  | {Op:'convert';ConvertOp:'images'|'merge'|'split'|'optimize'}
+  | {Op:'process';Image:ImageOptions} | {Op:'ocr';Ocr:OcrOptions}
+  | {Op:'ofd';Ofd:OfdOptions} | {Op:'office';Office:OfficeOptions} | {Op:'table';Table:TableOptions}
 export type BatchItem = {
   Path:string; Name:string; Kind:string; Size:number
   Status:'pending'|'running'|'done'|'failed'; Error:string
@@ -139,7 +144,7 @@ interface Bridge {
   EndImages(commit:boolean):Promise<string>
   ExportPages(id:number,version:string,edits:{Page:number;Turn:number}[]):Promise<{Dir:string;Bytes:number;Pages:number}>
   CancelProcess():Promise<void>
-  CreateBatchTask(id:number,spec:BatchSpec):Promise<BatchTask>
+  CreateBatchTask(id:number,spec:QueueInputSpec):Promise<BatchTask>
   ReviewBatchDelivery(id:string,token:string):Promise<DeliveryReview>
   ExportBatchDelivery(id:string,version:string,includePaths:boolean,token:string):Promise<DeliveryReceipt>
   CancelBatchDelivery(token:string):Promise<boolean>

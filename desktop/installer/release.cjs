@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const {createHash,createPublicKey} = require('node:crypto');
 const index = require('../../docs/third-party/pdf-render/7309-sources.json');
 const lock = require('./release-lock.json');
+const {productVersion} = require('./pe-product-version.cjs');
 const groups = ['python','rapidocr','onnxruntime','numpy','opencv','models','libreoffice',
     'webview2','webview2-loader','go','frontend','nsis'];
 const releaseFile = 'third-party/offline-release.json';
@@ -60,7 +61,7 @@ function validateRelease(files,need) {
     const pdf=validatePDF(readJSON(need('third-party/pdfium-release.json')),need);
     const manifest=readJSON(need(releaseFile));
     const outstanding=new Set(groups);
-    let webviewMajor;
+    let webviewVersion;
     const claimed=new Set([...pdf,'pdfium-release.json','offline-release.json']);
     for (const [name,digest] of Object.entries(wrapperNotices)) {
         const file='wrappers/'+name;
@@ -76,9 +77,10 @@ function validateRelease(files,need) {
             !Array.isArray(item.notices) || !item.notices.length)
             throw Error('Invalid dependency notice: '+item.group);
         if (item.group==='webview2') {
-            if (!/^[1-9]\d{0,4}\.\d+\.\d+\.\d+$/.test(item.version))
+            if (!/^[1-9]\d{0,4}(?:\.(?:0|[1-9]\d{0,4})){3}$/.test(item.version) ||
+                item.version.split('.').some(n=>Number(n)>65535))
                 throw Error('Expected a four-part Fixed Version WebView2 build');
-            webviewMajor=Number(item.version.split('.')[0]);
+            webviewVersion=item.version;
         }
         for (const name of item.notices) {
             if (typeof name!=='string' || !name.startsWith('dependencies/'+item.group+'/') ||
@@ -104,7 +106,17 @@ function validateRelease(files,need) {
         throw Error('Release not approved: '+(lock.blocker || 'manifest SHA256 mismatch'));
     expected.set(releaseFile,approved);
     verifyBytes(files,expected);
-    return {expected,webviewMajor};
+    verifyWebViewVersion(files,webviewVersion);
+    return {expected,webviewVersion,webviewMajor:Number(webviewVersion.split('.')[0])};
+}
+function verifyWebViewVersion(files,expected) {
+    for (const name of ['webview2/msedgewebview2.exe','webview2/msedge.dll']) {
+        let actual;
+        try { actual=productVersion(files.get(name)); }
+        catch (error) { throw Error(name+': '+error.message); }
+        if (actual!==expected)
+            throw Error(name+': numeric product version '+actual+' differs from manifest '+expected);
+    }
 }
 function verifyBytes(files,expected) {
     for (const [name,digest] of expected) {
@@ -127,4 +139,4 @@ if (require.main===module) {
     try {validateBuild(process.argv[2]);}
     catch {console.error('Release blocked: check cached PDFium WASM and formal P-256 public key.');process.exitCode=1;}
 }
-module.exports={validateRelease,verifyBytes,validateBuild,sha,groups,wrapperNotices};
+module.exports={validateRelease,verifyBytes,verifyWebViewVersion,validateBuild,sha,groups,wrapperNotices};

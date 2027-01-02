@@ -91,20 +91,34 @@ func decodeImage(data []byte) (image.Image, string, error) {
 
 // jpegOrientation reads the EXIF orientation tag (1-8), or 1 when absent.
 func jpegOrientation(data []byte) int {
-	for i := 2; i+4 <= len(data) && data[i] == 0xff; {
-		marker := data[i+1]
+	for i := 2; i < len(data) && data[i] == 0xff; {
+		// JPEG permits padding a marker with additional 0xff bytes.
+		for i < len(data) && data[i] == 0xff {
+			i++
+		}
+		if i == len(data) {
+			break
+		}
+		marker := data[i]
+		i++
 		if marker == 0xda || marker == 0xd9 {
 			break
 		}
-		size := int(binary.BigEndian.Uint16(data[i+2:]))
-		if size < 2 || i+2+size > len(data) {
+		if marker == 0x01 || (0xd0 <= marker && marker <= 0xd7) {
+			continue
+		}
+		if len(data)-i < 2 {
 			break
 		}
-		seg := data[i+4 : i+2+size]
+		size := int(binary.BigEndian.Uint16(data[i:]))
+		if size < 2 || size > len(data)-i {
+			break
+		}
+		seg := data[i+2 : i+size]
 		if marker == 0xe1 && bytes.HasPrefix(seg, []byte("Exif\x00\x00")) {
 			return exifOrientation(seg[6:])
 		}
-		i += 2 + size
+		i += size
 	}
 	return 1
 }
@@ -114,13 +128,13 @@ func exifOrientation(tiffData []byte) int {
 		return 1
 	}
 	var bo binary.ByteOrder = binary.LittleEndian
-	if tiffData[0] == 'M' {
+	if bytes.HasPrefix(tiffData, []byte("MM\x00*")) {
 		bo = binary.BigEndian
-	} else if tiffData[0] != 'I' {
+	} else if !bytes.HasPrefix(tiffData, []byte("II*\x00")) {
 		return 1
 	}
 	ifd := int(bo.Uint32(tiffData[4:]))
-	if ifd+2 > len(tiffData) {
+	if ifd < 8 || ifd > len(tiffData)-2 {
 		return 1
 	}
 	count := int(bo.Uint16(tiffData[ifd:]))
@@ -129,7 +143,7 @@ func exifOrientation(tiffData []byte) int {
 		if entry+12 > len(tiffData) {
 			break
 		}
-		if bo.Uint16(tiffData[entry:]) == 0x0112 {
+		if bo.Uint16(tiffData[entry:]) == 0x0112 && bo.Uint16(tiffData[entry+2:]) == 3 && bo.Uint32(tiffData[entry+4:]) == 1 {
 			if v := int(bo.Uint16(tiffData[entry+8:])); v >= 1 && v <= 8 {
 				return v
 			}

@@ -1,4 +1,5 @@
 const test=require('node:test');
+const versionedPE = require('./helpers/webview-version-fixture.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os'), crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
@@ -17,7 +18,8 @@ function fixture(t) {
     const write=(r,data='synthetic fixture')=>{ const f=p(r);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,data); };
     const del=r=>fs.unlinkSync(p(r));
     const e=Buffer.alloc(96); e.write('MZ');e.writeUInt32LE(64,60);e.write('PE\x00\x00',64);e.writeUInt16LE(0x8664,68);
-    for (const r of ['ocr/python/python.exe','ocr/python/python310.dll','libreoffice/program/soffice.exe','libreoffice/program/soffice.bin','webview2/msedgewebview2.exe','webview2/msedge.dll']) write(r,e);
+    for (const r of ['ocr/python/python.exe','ocr/python/python310.dll','libreoffice/program/soffice.exe','libreoffice/program/soffice.bin']) write(r,e);
+    for (const r of ['webview2/msedgewebview2.exe','webview2/msedge.dll']) write(r,versionedPE());
     for (const r of ['ocr/rapidocr_service.py','ocr/rapidocr_wrapper.py','ocr/python/python310.zip','libreoffice/program/fundamental.ini','libreoffice/share/registry/main.xcd','webview2/resources.pak','webview2/icudtl.dat','webview2/locales/zh-CN.pak'])write(r);
     for (const name of Object.keys(wrapperNotices)) write('wrappers/'+name,fs.readFileSync(path.join(wrapperSource,name)));
     for(const pkg of ['rapidocr_onnxruntime','onnxruntime','numpy','cv2'])write('ocr/python/Lib/site-packages/'+pkg+'/__init__.py');
@@ -26,7 +28,7 @@ function fixture(t) {
     // A disposable mirror of the production CLI, with an entirely synthetic
     // trust root. Production has no switch or environment override for this.
     const cli=p('test/desktop/installer/payload.cjs');
-    for (const name of ['payload.cjs','release.cjs']) write('test/desktop/installer/'+name,fs.readFileSync(path.join(path.dirname(tool),name)));
+    for (const name of ['payload.cjs','release.cjs','pe-product-version.cjs']) write('test/desktop/installer/'+name,fs.readFileSync(path.join(path.dirname(tool),name)));
     const index=structuredClone(sourceIndex);
     const notice={wasmSHA256:wasm,engineRevision:'7309',source:index.source,wasmGitBlob:index.wasmGitBlob,engine:[],components:[],excluded:[]};
     for(const record of index.records){
@@ -212,4 +214,70 @@ test('offline manifest cannot omit the automatic wazero attribution',t=>{
     f.write('test/desktop/installer/release-lock.json',JSON.stringify({approvedManifestSHA256:digest(manifest)}));
     f.fails(/Offline file list mismatch/);
     assert.equal(require('../desktop/installer/release-lock.json').approvedManifestSHA256,null);
+});
+
+const browserExe = 'webview2/msedgewebview2.exe', browserDll = 'webview2/msedge.dll';
+function setVersion(f, declared, exe, dll) {
+    f.release.dependencies.find(item=>item.group==='webview2').version=declared;
+    if (exe) f.write(browserExe,exe);
+    if (dll) f.write(browserDll,dll);
+    f.approve(); // Synthetic test mirror only; production release-lock stays null.
+}
+test('version preflight: reject a consistently hashed pair whose numeric product version disagrees with the manifest',t=>{
+    const f=fixture(t), bytes=versionedPE([159,0,4402,55]);
+    setVersion(f,'159.0.4402.54',bytes,bytes);
+    f.fails(/msedgewebview2\.exe.*159\.0\.4402\.55.*159\.0\.4402\.54/);
+});
+test('version preflight: reject mixed fixed runtime EXE and DLL releases before staging anything',t=>{
+    const f=fixture(t);setVersion(f,'159.0.4402.55',versionedPE([159,0,4402,55]),versionedPE([159,0,4401,55]));
+    const dest=path.join(f.root,'not-staged'),res=f.run('stage',[dest]);
+    assert.notEqual(res.status,0);assert.match(res.stderr,/msedge\.dll.*159\.0\.4401\.55.*159\.0\.4402\.55/);
+    assert.equal(fs.existsSync(dest),false);
+});
+test('version preflight: reject an x64 file lacking a readable product-version resource',t=>{
+    const f=fixture(t);const missing=versionedPE();missing.writeUInt32LE(0,64+24+128);
+    setVersion(f,'120.0.0.0',missing,versionedPE());f.fails(/msedgewebview2\.exe.*version/i);
+});
+test('version preflight: reject a version declaration outside canonical Windows WORD limits',t=>{
+    const f=fixture(t);for (const version of ['159.0.4402.65536','159.00.4402.55']) {
+        setVersion(f,version,versionedPE([159,0,4402,55]),versionedPE([159,0,4402,55]));
+        f.fails(/four-part Fixed Version WebView2/);
+    }
+});
+test('version preflight: disagreeing version resources in two locales need review',t=>{
+    const f=fixture(t);setVersion(f,'159.0.4402.55',versionedPE([159,0,4402,55],[159,0,4402,54]),versionedPE([159,0,4402,55]));
+    f.fails(/msedgewebview2\.exe.*conflicting product versions/i);
+});
+test('version preflight: matching numeric product versions pass even when file version differs',t=>{
+    const f=fixture(t),version=[159,0,4402,55],exe=versionedPE(version,version,[42,1,0,0]),dll=versionedPE(version,undefined,[63,1,0,0]);
+    setVersion(f,'159.0.4402.55',exe,dll);const dest=path.join(f.root,'ok-stage');
+    const result=f.run('stage',[dest]);assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(fs.readFileSync(path.join(dest,browserExe)),exe);
+    assert.deepEqual(fs.readFileSync(path.join(dest,browserDll)),dll);
+});
+
+test('numeric version reader: tolerate a remote raw resource section without reading the intervening file',t=>{
+    const {productVersion}=require('../desktop/installer/pe-product-version.cjs');
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'doctrans-pe-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const target=path.join(root,'long.dll'), data=versionedPE([159,0,4402,55]);
+    const relocated=32*1024*1024, directory=64+24+240;
+    data.writeUInt32LE(relocated,directory+20);
+    const fd=fs.openSync(target,'wx');
+    try {
+        fs.writeSync(fd,data,0,512,0);
+        fs.writeSync(fd,data,512,data.length-512,relocated); // sparse gap
+    } finally { fs.closeSync(fd); }
+    assert.equal(productVersion(target),'159.0.4402.55');
+});
+test('numeric version reader: reject truncated data and unsupported metadata-table sizes',t=>{
+    const {productVersion}=require('../desktop/installer/pe-product-version.cjs');
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'doctrans-pe-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const target=path.join(root,'invalid.dll');
+    let data=versionedPE();
+    fs.writeFileSync(target,data.subarray(0,512+256+70));
+    assert.throws(()=>productVersion(target),/invalid version metadata/);
+    data=versionedPE();data.writeUInt16LE(4097,512+14);fs.writeFileSync(target,data);
+    assert.throws(()=>productVersion(target),/unsupported resource table size/);
 });

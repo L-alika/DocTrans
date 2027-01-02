@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowRightLeft, ChevronDown, ChevronUp, FolderOpen, Moon, Plus, Sun } from 'lucide-vue-next'
-import { desktop, type Task, type Row, type Settings, type ImageOptions, type OcrOptions, type OcrStatus, type OfdOptions, type OfficeOptions, type OfficeStatus, type QcOptions, type QcReport, type TableOptions, type BatchSpec } from './bridge'
+import { desktop, type Task, type Row, type Settings, type OcrOptions, type OcrStatus, type OfdOptions, type OfficeOptions, type OfficeStatus, type QcReport, type TableOptions } from './bridge'
 import { checkImageBatch, imageProblem, leaf, modes, recommend, toolGroups, tools, type Mode, type Tool } from './conversionDesk'
 import ToolFinder from './ToolFinder.vue'
+import DraftNumber from './DraftNumber.vue'
+import {checkImage,checkQc,qcDefaults,queueInput,type ImageDraft,type QcDraft,type ParameterField} from './conversionParameters'
 import ConversionPresets from './ConversionPresets.vue'
 import type {ConversionPreset, PresetOptions} from './bridge'
 import ArchivePanel from './ArchivePanel.vue'
@@ -72,9 +74,9 @@ const size = (n:number) => n < 1048576 ? Math.ceil(n/1024) + ' KB' : (n/1048576)
 const ocrOpts = ref<OcrOptions>({DPI:300,Deskew:true})
 const ofdOpts = ref<OfdOptions>({Mode:'double',DPI:300,Deskew:true})
 const officeOpts = ref<OfficeOptions>({Output:'pdf',Deskew:true})
-const qcOpts = ref<QcOptions>({DpiWarn:200,DpiFail:150,BlankPercent:0.1,NearBlankPercent:1,BlurWarn:500,BlurFail:100,MaxPages:100})
+const qcOpts = ref<QcDraft>({...qcDefaults})
 const tableOpts = ref<TableOptions>({Format:'xlsx',Deskew:true})
-const imageOpts = ref<ImageOptions>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
+const imageOpts = ref<ImageDraft>({Format:'keep',Quality:92,Scale:100,MaxWidth:0,MaxHeight:0,DPI:0,Gray:false,Trim:false,Enhance:false})
 const ocrStatus = ref<OcrStatus|null>(null), officeStatus = ref<OfficeStatus|null>(null)
 const ocrError = ref(''), officeError = ref(''), ocrChecking = ref(false), officeChecking = ref(false)
 const qcReport = ref<QcReport|null>(null)
@@ -126,6 +128,14 @@ watch(needsOffice,on=>{
 },{immediate:true})
 const ocrHint = computed(() => ocrError.value || ocrStatus.value?.Message || (ocrChecking.value ? '正在检查 OCR 组件…' : '无法确定 OCR 组件状态。'))
 const officeHint = computed(() => officeError.value || officeStatus.value?.Message || (officeChecking.value ? '正在检查 Office 组件…' : '无法确定 Office 组件状态。'))
+const imageParams=computed(()=>checkImage(imageOpts.value))
+const qcParams=computed(()=>checkQc(qcOpts.value))
+const parameterIssue=computed(()=>active.value.id==='process'?imageParams.value.issue:active.value.id==='qc'?qcParams.value.issue:null)
+function fieldHint(field:ParameterField){
+  return parameterIssue.value?.fields.includes(field)
+    ? {'aria-invalid':true,'aria-describedby':reason.value===parameterIssue.value.message?'process-hint':'parameter-hint'}
+    : {}
+}
 const reason = computed(() => {
   if(queueGateMessage.value)return queueGateMessage.value
   const t=task.value
@@ -138,12 +148,13 @@ const reason = computed(() => {
   const k=t.ByKind ?? {}, visual=(k['图片']||0)+(k.PDF||0)===t.Count
   const id=active.value.id
   if(id==='images')return k['图片']===t.Count?imageProblem(rows.value):'图片合成 PDF 仅支持 JPG、PNG，请按类型分批。'
-  if(id==='process')return k['图片']===t.Count?'':'图片处理仅接受图片，请按类型分批。'
+  if(id==='process')return k['图片']===t.Count?(imageParams.value.issue?.message||''):'图片处理仅接受图片，请按类型分批。'
   if(id==='office' && k.Office!==t.Count)return 'Office 导出仅接受 Office 文档，请按类型分批。'
   if(['ocr','ofd','qc','table'].includes(id) && !visual)return '请单独选择图片或 PDF。'
   if(needsOffice.value && !officeStatus.value?.Ready)return officeHint.value
   if(needsOcr.value && !ocrStatus.value?.Ready)return ocrHint.value
-  if(['office','ocr','ofd','qc','table'].includes(id))return ''
+  if(id==='qc')return qcParams.value.issue?.message||''
+  if(['office','ocr','ofd','table'].includes(id))return ''
   if(active.value.id==='compare')return k.PDF===2&&t.Count===2?'':'PDF 视觉对比需要恰好两份 PDF。'
   if(id==='text-review')return t.Count===1&&(k.PDF===1||k.OFD===1)?'':'查看文字层需要单独选择一份 PDF 或 OFD。'
   if(k.PDF!==t.Count)return '此工具只接受 PDF，请按类型分批。'
@@ -241,12 +252,12 @@ async function clear(){try{await api.ClearCache();note.value='文件信息缓存
 const presetDraft = computed<PresetOptions | null>(() => {
   if (!hasChoice.value) return null
   switch(active.value.id) {
-    case 'process': return {tool:'process',image:{...imageOpts.value}}
+    case 'process': return imageParams.value.value?{tool:'process',image:imageParams.value.value}:null
     case 'ocr': return {tool:'ocr',ocr:{...ocrOpts.value}}
     case 'ofd': return {tool:'ofd',ofd:{...ofdOpts.value}}
     case 'office': return {tool:'office',office:{...officeOpts.value}}
     case 'table': return {tool:'table',table:{...tableOpts.value}}
-    case 'qc': return {tool:'qc',qc:{...qcOpts.value}}
+    case 'qc': return qcParams.value.value?{tool:'qc',qc:qcParams.value.value}:null
     default: return null
   }
 })
@@ -263,23 +274,19 @@ function applyPreset(p:ConversionPreset){
   }
   toolOptionsOpen.value=true
 }
-function batchSpec():BatchSpec{
-  const id=active.value.id
-  return {Op:['images','merge','split','optimize'].includes(id)?'convert':id,ConvertOp:id,
-    Image:{...imageOpts.value},Ocr:{...ocrOpts.value},Ofd:{...ofdOpts.value},Office:{...officeOpts.value},Table:{...tableOpts.value}}
-}
 function openScanCompression(){
   if(blocked.value||modalActive.value||reason.value||active.value.id!=='optimize'||!sourceReady.value)return
   scanCompressionEditor.value=selected.value
 }
 async function convert(){
   if(blocked.value || modalActive.value || reason.value || view.value!=='convert' || !task.value)return
-  const id=selected.value, op=active.value.id, count=task.value.Count, spec=batchSpec()
+  const id=selected.value, op=active.value.id, count=task.value.Count
   if(op==='pages'||op==='raster'){editor.value=id;return}
   if(op==='page-numbers'){numberEditor.value=id;return}
   if(op==='text-review'){textEditor.value=id;return}
   if(op==='merge'&&mergeStyle.value==='duplex'){duplexEditor.value=id;return}
   if(op==='compare'){comparison.value=id;return}
+  const options=presetDraft.value, spec=queueInput(op,options)
   busy.value=true;resetFeedback();progress.value='请选择保存位置…'
   try {
     if(op==='images'){
@@ -289,10 +296,12 @@ async function convert(){
       progress.value='请选择保存位置…'
     }
     if(op==='qc'){
-      const r=await api.RunQc(id,{...qcOpts.value})
+      if(options?.tool!=='qc')return
+      const r=await api.RunQc(id,options.qc)
       if(!r?.Dir)return
       qcReport.value=r;result.value=r.Message || '已生成质检报告。';resultDir.value=r.Dir
     }else{
+      if(!spec)return
       const receipt=await api.CreateBatchTask(id,spec)
       if(!receipt?.ID)return
       result.value='已创建任务「'+receipt.Name+'」。请在任务中心查看实际处理结果。'
@@ -381,10 +390,10 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
 <option value="keep">保持原格式</option><option value="jpeg">JPG</option>
 <option value="png">PNG</option><option value="tiff">TIFF</option>
 </select></label>
-<label>JPG 质量<input type="number" min="1" max="100" v-model.number="imageOpts.Quality" :disabled="busy"></label>
-<label>缩放 %<input type="number" min="10" max="100" step="5" v-model.number="imageOpts.Scale" :disabled="busy"></label>
-<label>最大宽度<input type="number" min="0" max="16384" placeholder="不限" v-model.number="imageOpts.MaxWidth" :disabled="busy"></label>
-<label>最大高度<input type="number" min="0" max="16384" placeholder="不限" v-model.number="imageOpts.MaxHeight" :disabled="busy"></label>
+<label>JPG 质量<DraftNumber min="1" max="100" v-model="imageOpts.Quality" v-bind="fieldHint('Quality')" :disabled="busy"/></label>
+<label>缩放 %<DraftNumber min="10" max="100" v-model="imageOpts.Scale" v-bind="fieldHint('Scale')" :disabled="busy"/></label>
+<label>最大宽度<DraftNumber min="0" max="16384" placeholder="不限" v-model="imageOpts.MaxWidth" v-bind="fieldHint('MaxWidth')" :disabled="busy"/></label>
+<label>最大高度<DraftNumber min="0" max="16384" placeholder="不限" v-model="imageOpts.MaxHeight" v-bind="fieldHint('MaxHeight')" :disabled="busy"/></label>
 <label>DPI
 <select v-model.number="imageOpts.DPI" :disabled="busy">
 <option :value="0">不修改</option><option :value="150">150</option>
@@ -425,14 +434,14 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
 <span class="hint">{{officeHint}}</span>
 </div>
 <div v-if="active.id==='qc'" class="image-opts">
-<label>DPI 警告线<input type="number" min="1" v-model.number="qcOpts.DpiWarn" :disabled="busy"></label>
-<label>DPI 不合格线<input type="number" min="1" v-model.number="qcOpts.DpiFail" :disabled="busy"></label>
-<label>空白页 %<input type="number" min="0" step="0.1" v-model.number="qcOpts.BlankPercent" :disabled="busy"></label>
-<label>近空白 %<input type="number" min="0" step="0.1" v-model.number="qcOpts.NearBlankPercent" :disabled="busy"></label>
-<label>模糊警告线<input type="number" min="0" v-model.number="qcOpts.BlurWarn" :disabled="busy"></label>
-<label>模糊不合格线<input type="number" min="0" v-model.number="qcOpts.BlurFail" :disabled="busy"></label>
-<label>每份逐页上限<input type="number" min="1" max="10000" v-model.number="qcOpts.MaxPages" :disabled="busy"></label>
-<span class="hint">PDF 按整页可见内容抽样；仅可确认的主扫描图判 DPI/模糊，复杂页面请人工核对。加页码等排版前请先质检原件；仅检查当前文件的可见内容。报告导出 CSV，不改原件。</span>
+<label>DPI 警告线<DraftNumber min="0" max="2400" v-model="qcOpts.DpiWarn" v-bind="fieldHint('DpiWarn')" :disabled="busy"/></label>
+<label>DPI 不合格线<DraftNumber min="0" max="2400" v-model="qcOpts.DpiFail" v-bind="fieldHint('DpiFail')" :disabled="busy"/></label>
+<label>空白页 %<DraftNumber min="0" max="100" step="any" v-model="qcOpts.BlankPercent" v-bind="fieldHint('BlankPercent')" :disabled="busy"/></label>
+<label>近空白 %<DraftNumber min="0" max="100" step="any" v-model="qcOpts.NearBlankPercent" v-bind="fieldHint('NearBlankPercent')" :disabled="busy"/></label>
+<label>模糊警告线<DraftNumber min="0" step="any" v-model="qcOpts.BlurWarn" v-bind="fieldHint('BlurWarn')" :disabled="busy"/></label>
+<label>模糊不合格线<DraftNumber min="0" step="any" v-model="qcOpts.BlurFail" v-bind="fieldHint('BlurFail')" :disabled="busy"/></label>
+<label>每份逐页上限<DraftNumber min="0" max="10000" v-model="qcOpts.MaxPages" v-bind="fieldHint('MaxPages')" :disabled="busy"/></label>
+<span class="hint">质检参数填 0 使用默认值。PDF 按整页可见内容抽样；仅可确认的主扫描图判 DPI/模糊，复杂页面请人工核对。加页码等排版前请先质检原件；仅检查当前文件的可见内容。报告导出 CSV，不改原件。</span>
 </div>
 <div v-if="active.id==='table'" class="image-opts">
 <label>导出格式<select v-model="tableOpts.Format" :disabled="busy">
@@ -440,8 +449,9 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
 <label class="check"><input type="checkbox" v-model="tableOpts.Deskew" :disabled="busy">自动纠偏（倾斜明显时）</label>
 <span class="hint">{{ocrHint}}</span>
 </div>
+<p v-if="parameterIssue && reason!==parameterIssue.message" id="parameter-hint" class="parameter-hint" role="status">{{parameterIssue.message}}</p>
 </details>
-      <ConversionPresets :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
+      <ConversionPresets :invalid-draft="!!parameterIssue" :draft="presetDraft" :busy="blocked" @apply="applyPreset"/>
       <div class="submit-line">
         <button ref="convertButton" class="primary" :disabled="blocked || !!reason" aria-describedby="process-hint" @click="convert">{{busy?'处理中…':hasChoice?actionText:'开始处理'}}</button>
         <p id="process-hint" role="status">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}<template v-if="!reason && needsOcr && ocrStatus?.Ready"> OCR 文件已检查，实际处理时验证引擎。</template></p>
@@ -519,6 +529,7 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
 .options{margin-top:8px;font-size:13px}.options>summary,.file-path>summary,.files>summary{cursor:pointer}.options>summary{padding:3px 0;width:fit-content;color:var(--muted)}
 .image-opts{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding:10px 0}.image-opts label{display:flex;flex-direction:column;gap:3px;color:var(--muted);max-width:100%}
 .image-opts input[type=number]{width:100px}.desk :deep(label.check){position:static}.image-opts label.check{flex-direction:row;align-items:center;gap:6px;min-height:34px;color:var(--ink)}.image-opts .hint{margin:0;align-self:center}
+.image-opts input[aria-invalid=true]{border-color:var(--red)}.parameter-hint{font-size:13px;color:var(--red)}
 button:disabled{opacity:.52;cursor:default}button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .notice,.receipt,.report{font-size:13px;line-height:1.5;overflow-wrap:anywhere;user-select:text}.desk [role=status]{margin:0}.receipt{border:1px solid var(--edge);background:var(--tint);border-radius:8px;padding:10px 12px}.receipt span{color:var(--muted)}.report>div+div{margin-top:6px}
 .files{padding-block:12px}.files>summary{font-size:14px;font-weight:650}.files small{font-weight:400}.files ol{margin:8px 0 0;padding:0;list-style:none}.files li{display:grid;grid-template-columns:2.3em minmax(0,1fr) auto auto;align-items:start;gap:5px 9px;border-top:1px solid var(--edge);padding:7px 0;font-size:13px;line-height:1.6}.file-path{min-width:0}.file-path summary,.file-path p{overflow-wrap:anywhere}.file-path p{color:var(--muted);user-select:text;padding:4px 0}
