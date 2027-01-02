@@ -93,7 +93,7 @@ func (b *photoPDF) add(file File) error {
 	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 80000000/int64(cfg.Height) {
 		return errors.New("单张图片超过 8000 万像素或尺寸无效")
 	}
-	ref, w, height, e := model.CreateImageResource(b.ctx.XRefTable, io.MultiReader(&prefix, r), false, false)
+	ref, w, height, e := photoImageResource(b.ctx, cfg, io.MultiReader(&prefix, r))
 	if e != nil {
 		return fmt.Errorf("图片内容无法完整读取：%w", e)
 	}

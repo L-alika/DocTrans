@@ -50,7 +50,7 @@ const tasks = ref<Task[]>([]), rows = ref<Row[]>([]), selected = ref(0), offset 
 const task = computed(() => tasks.value.find(t => t.ID === selected.value))
 const recommended = computed(() => recommend(pref.value.Mode, task.value))
 const active = computed(() => tools.find(t => t.id === (manual.value || recommended.value)) || tools[0])
-const sourceReady = computed(() => !!task.value && task.value.Status === 'done' && task.value.Count > 0)
+const sourceReady = computed(() => !!task.value && task.value.Status === 'done' && task.value.Count > 0 && currentPageReady.value)
 const busy = ref(false), picking = ref(false), ordering = ref(false), runtimeChecking=ref(false), blocked = computed(() => busy.value || picking.value || ordering.value || runtimeChecking.value)
 // The safe-close drain may outlive a denied native close dialog. Do not
 // infer readiness from the visible task list (it may even be empty).
@@ -67,7 +67,9 @@ async function refreshQueueGate(){
  finally{queueChecking=false}
 }
 const note = ref(''), result = ref(''), resultDir = ref(''), progress = ref('')
-const pageError = ref(false), pageBusy = ref(false)
+const pageError = ref(''), pageBusy = ref(false)
+const retryPageButton=ref<HTMLButtonElement>()
+const currentPageReady=computed(()=>!pageBusy.value&&!pageError.value&&!!task.value&&rows.value.length===Math.min(100,task.value.Count-offset.value))
 const modeDetail = computed(() => modes.find(m => m.id === pref.value.Mode)?.detail)
 const labels = {queued:'等待中',running:'扫描中',paused:'已暂停',done:'已扫描',cancelled:'已取消'}
 const size = (n:number) => n < 1048576 ? Math.ceil(n/1024) + ' KB' : (n/1048576).toFixed(1) + ' MB'
@@ -138,12 +140,12 @@ function fieldHint(field:ParameterField){
 }
 const reason = computed(() => {
   if(queueGateMessage.value)return queueGateMessage.value
+  if(pageError.value)return '未读取到文件清单，请重试。'
   const t=task.value
   if(!t)return '先选择文件或文件夹。'
   if(t.Status!=='done')return t.Status==='cancelled'?'本批次扫描已取消，请重新选择文件。':t.Status==='paused'?'继续扫描后即可处理。':'正在准备文件清单…'
   if(!t.Count)return '本批次没有可处理的文件，请选择其他文件。'
-  if(pageError.value)return '未读取到文件清单，请重试。'
-  if(!rows.value.length)return '正在读取文件清单…'
+  if(!currentPageReady.value)return '正在读取文件清单…'
   if(!manual.value && !recommended.value)return '此批次不适合直接转换。请按文件类型分批，或选择具体工具。'
   const k=t.ByKind ?? {}, visual=(k['图片']||0)+(k.PDF||0)===t.Count
   const id=active.value.id
@@ -190,26 +192,54 @@ function changeTool(id:Tool|''){
 }
 let revision=0, pageKey='', timer:number
 let stopDrop:(()=>void)|undefined, stopError:(()=>void)|undefined, stopStep:(()=>void)|undefined
-async function refresh(){
+function invalidatePage(keepRows=false){
+  if(!keepRows)rows.value=[]
+  pageKey='';pageError.value=''
+}
+async function refresh(keepRows=false){
   const n=++revision
   try {
     const data=await api.Tasks()
     if(n!==revision)return
     tasks.value=data || []
-    if(!task.value&&!modalActive.value){mergeStyle.value='standard';selected.value=tasks.value.at(-1)?.ID||0;offset.value=0;rows.value=[];pageKey=''}
+    if(!task.value&&!modalActive.value){mergeStyle.value='standard';selected.value=tasks.value.at(-1)?.ID||0;offset.value=0;invalidatePage()}
     const t=task.value
-    if(!t){rows.value=[];pageKey='';pageError.value=false;return}
-    const key=[t.ID,offset.value,Math.min(t.Count,offset.value+100)].join('/')
-    if(key===pageKey)return
+    if(!t){invalidatePage();return}
+    const start=offset.value, expected=Math.min(100,t.Count-start)
+    const key=[t.ID,start,Math.min(t.Count,start+100)].join('/')
+    if(key===pageKey&&!pageError.value)return
+    invalidatePage(keepRows)
+    if(!t.Count){pageKey=key;return}
     pageBusy.value=true
-    const page=await api.Page(t.ID,offset.value)
-    if(n===revision){rows.value=page||[];pageKey=key;pageError.value=false}
-  } catch(e){if(n===revision){pageError.value=true;fail(e)}} finally {if(n===revision)pageBusy.value=false}
+    const page=await api.Page(t.ID,start)
+    if(n!==revision)return
+    if(!Array.isArray(page)||(t.Status==='done'&&page.length!==expected))throw Error('返回的文件清单不完整')
+    rows.value=page;pageKey=key
+  } catch(e){
+    if(n===revision){
+      // If a move applied before the read failed, the old rows no longer
+      // describe the native queue. Never retain actionable stale indices.
+      invalidatePage();pageError.value=String(e)
+    }
+  } finally {if(n===revision)pageBusy.value=false}
 }
 function select(id:number,start=0){
   if(!id)return
   if(selected.value!==id){resetFeedback();mergeStyle.value='standard'}
-  selected.value=id;offset.value=start;rows.value=[];pageKey='';pageError.value=false;void refresh()
+  selected.value=id;offset.value=start;invalidatePage();pageBusy.value=true;void refresh()
+}
+async function rereadPage(){
+  if(blocked.value||pageBusy.value)return
+  const keyboard=document.activeElement===retryPageButton.value&&retryPageButton.value?.matches(':focus-visible')
+  const id=selected.value
+  pageBusy.value=true
+  await refresh()
+  if(keyboard&&id===selected.value&&!modalActive.value){
+    await nextTick()
+    if(pageError.value){retryPageButton.value?.focus();return}
+    const target=filesElement.value?.closest('details')?.querySelector<HTMLElement>('summary')||toolSelector.value
+    target?.focus({preventScroll:true})
+  }
 }
 async function pick(folder:boolean){
   if(blocked.value||modalActive.value)return
@@ -225,20 +255,35 @@ function openShortcut(event:KeyboardEvent){
   if(!blocked.value)void pick(event.shiftKey)
 }
 async function move(index:number,delta:number){
-  if(blocked.value)return
-  const id=selected.value, target=index+delta
+  if(blocked.value||!sourceReady.value)return
+  const id=selected.value, target=index+delta, source=rows.value[index-offset.value]?.Path
+  if(!source)return
   const byKeyboard=document.activeElement instanceof Element && document.activeElement.matches(':focus-visible')
   ordering.value=true
+  note.value=''
+  ++revision;pageBusy.value=true;invalidatePage(true)
+  let unknown=false
+  try {await api.Move(id,index,delta)}
+  catch{unknown=true}
   try {
-    await api.Move(id,index,delta)
     if(id!==selected.value)return
-    offset.value=Math.floor(target/100)*100;pageKey='';await refresh()
-  }catch(e){fail(e);return}finally{ordering.value=false}
+    // A rejected bridge reply does not prove the native operation failed.
+    // Reload once after either outcome; never replay an index mutation.
+    const nextOffset=Math.floor((unknown?index:target)/100)*100
+    const keepRows=offset.value===nextOffset
+    offset.value=nextOffset
+    ++revision;invalidatePage(keepRows)
+    if(unknown)note.value='未能确认调整是否生效，请核对重新读取的文件顺序后再操作。'
+    await refresh(keepRows)
+  }finally{ordering.value=false}
   if(byKeyboard && id===selected.value){
     await nextTick()
-    const row=filesElement.value?.querySelector('[data-file-index="'+target+'"]')
+    if(pageError.value){retryPageButton.value?.focus();return}
+    const actual=rows.value.findIndex(row=>row.Path===source)
+    const row=actual<0?null:filesElement.value?.querySelector('[data-file-index="'+(actual+offset.value)+'"]')
     const button=row?.querySelector<HTMLButtonElement>('button[data-shift="'+delta+'"]:enabled') || row?.querySelector<HTMLButtonElement>('button:enabled')
-    button?.focus()
+    const fallback=filesElement.value?.closest('details')?.querySelector<HTMLElement>('summary')
+    ;(button||fallback)?.focus()
   }
 }
 async function control(action:string){
@@ -320,7 +365,7 @@ onMounted(async()=>{
     stopError=rt.EventsOn('scan-error',fail);rt.OnFileDrop(()=>{},false)
   }
   timer=window.setInterval(()=>{
-    if(!pageBusy.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()
+    if(!pageBusy.value && !ordering.value && !pageError.value && tasks.value.some(t=>['running','queued'].includes(t.Status)))void refresh()
     if(Date.now()>=queuePollAt){queuePollAt=Date.now()+1500;void refreshQueueGate()}
   },600)
   queuePollAt=Date.now()+1500;void refreshQueueGate()
@@ -364,6 +409,7 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
       <button v-else-if="task" class="quiet-button" :disabled="blocked" @click="control('remove')" title="从扫描清单移除，不删除原文件">移除批次</button>
     </div>
     <p v-if="task?.Errors" class="notice">最近无法读取：{{task.LastError}}</p>
+    <p v-if="pageError" role="status" class="notice">文件清单读取失败：{{pageError}}。重读成功前请勿按旧顺序处理。 <button v-if="view!=='convert'" ref="retryPageButton" :disabled="blocked||pageBusy" @click="rereadPage">重读清单</button></p>
     <div v-if="view==='convert'" class="output-block">
       <div class="tool-choice-row">
       <label class="output-picker">处理方式
@@ -457,7 +503,7 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
         <p id="process-hint" role="status">{{reason || (active.id==='text-review'?'只读取已有文字层，按需另存 UTF-8 TXT，不重新识别。':active.id==='compare'?'仅本地只读预览与本段比对，不选择保存位置、不写入原件。':(['pages','raster','page-numbers'].includes(active.id)||(active.id==='merge'&&mergeStyle==='duplex'))?'确认页面后另存，不覆盖原件。':'下一步选择保存位置，可取消；结果写入新文件夹。')}}<template v-if="!reason && needsOcr && ocrStatus?.Ready"> OCR 文件已检查，实际处理时验证引擎。</template></p>
         <button v-if="needsOcr" :disabled="blocked||ocrChecking" @click="checkOcr">重新检查 OCR</button>
         <button v-if="needsOffice" :disabled="blocked||officeChecking" @click="checkOffice">重新检查 Office</button>
-        <button v-if="pageError" :disabled="blocked" @click="refresh">重读清单</button>
+        <button v-if="pageError" ref="retryPageButton" :disabled="blocked||pageBusy" @click="rereadPage">重读清单</button>
         <button v-if="busy && active.id==='qc'" @click="cancelProcess">取消质检</button>
         <button v-if="hasChoice&&active.id==='optimize'" ref="scanCompressButton" :disabled="blocked||!!reason||modalActive" @click="openScanCompression">扫描图像压缩（有损）</button>
       </div>
@@ -479,20 +525,21 @@ onUnmounted(()=>{healthAlive=false;++ocrRevision;++officeRevision;document.remov
   </div></div>
   <details v-if="view==='convert' && task && task.Count" :key="task.ID" class="sheet files" :open="task.Count<=6">
     <summary>文件清单 <small>{{task.Count}} 个文件</small></summary>
+    <p v-if="pageBusy" role="status" class="notice">{{ordering?'正在调整文件顺序…':'正在读取当前页…'}}</p>
     <ol ref="filesElement" :start="offset+1">
       <li v-for="(row,i) in rows" :key="row.Path" :data-file-index="offset+i">
         <span class="index">{{offset+i+1}}</span>
         <details class="file-path"><summary :title="row.Path">{{leaf(row.Path)}}</summary><p>{{row.Path}}</p></details>
         <small class="file-meta">{{row.Kind}} · {{row.Detail}} · {{size(row.Size)}}</small>
-        <div v-if="sourceReady && task.Count>1 && ['images','merge','compare'].includes(active.id)" class="shifts">
-          <button data-shift="-1" :aria-label="'上移 '+leaf(row.Path)" :disabled="blocked||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
-          <button data-shift="1" :aria-label="'下移 '+leaf(row.Path)" :disabled="blocked||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
+        <div v-if="task.Status==='done' && task.Count>1 && ['images','merge','compare'].includes(active.id)" class="shifts">
+          <button data-shift="-1" :aria-label="'上移 '+leaf(row.Path)" :disabled="blocked||!sourceReady||offset+i===0" @click="move(offset+i,-1)"><ChevronUp/></button>
+          <button data-shift="1" :aria-label="'下移 '+leaf(row.Path)" :disabled="blocked||!sourceReady||offset+i===task.Count-1" @click="move(offset+i,1)"><ChevronDown/></button>
         </div>
       </li>
     </ol>
-    <div v-if="task.Count>100" class="pages"><button :disabled="blocked||offset===0" @click="select(selected,offset-100)">上一页</button>
+    <div v-if="task.Count>100" class="pages"><button :disabled="blocked||!!pageError||pageBusy||offset===0" @click="select(selected,offset-100)">上一页</button>
       <span>{{offset/100+1}} / {{Math.ceil(task.Count/100)}}</span>
-      <button :disabled="blocked||offset+100>=task.Count" @click="select(selected,offset+100)">下一页</button></div>
+      <button :disabled="blocked||!!pageError||pageBusy||offset+100>=task.Count" @click="select(selected,offset+100)">下一页</button></div>
   </details>
 </main>
 <DuplexMerge v-if="duplexEditor" :id="duplexEditor" @close="closeEditor('duplex')"/>
