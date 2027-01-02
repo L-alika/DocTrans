@@ -321,6 +321,31 @@ async function main(){
         await spin('DPI 警告线').fill('200');await spin('空白页 %').fill('0');await btn('生成质检报告').click()
         assert.equal(await page.evaluate(()=>window.fixture.reports[0].options.BlankPercent),0)
       })
+      await step('failed reread after real index mutation cannot act on stale file rows; no replay on lost reply',async()=>{
+        await fresh();await pick(['R:/合成/A.pdf','R:/合成/B.pdf','R:/合成/C.pdf'])
+        await btn('上移 B.pdf').waitFor()
+        await page.evaluate(()=>{
+          const S=window.fixture,app=window.go.main.App,read=app.Page,move=app.Move
+          S.pageFailures=1;S.badReply=false
+          app.Page=async(...args)=>{const rows=await read(...args);if(S.pageFailures>0){S.pageFailures--;throw Error('合成读取失败')}return rows}
+          app.Move=async(...args)=>{await move(...args);if(S.badReply){S.badReply=false;throw Error('合成回执丢失')}}
+        })
+        await page.keyboard.press('Tab');await btn('上移 B.pdf').focus();await page.keyboard.press('Enter')
+        await btn('重读清单').waitFor()
+        assert.equal(await page.locator('.files li').count(),0)
+        assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'重读清单')
+        assert.ok(await btn('合并 PDF').isDisabled())
+        assert.deepEqual(await page.evaluate(()=>window.fixture.files[1].map(x=>x.Path.split('/').pop())),['B.pdf','A.pdf','C.pdf'])
+        await pick(null);assert.ok(await btn('合并 PDF').isDisabled())
+        await btn('重读清单').click();await btn('上移 A.pdf').waitFor()
+        assert.equal(await page.evaluate(()=>window.fixture.moves.length),1)
+        await page.evaluate(()=>window.fixture.badReply=true)
+        await btn('上移 C.pdf').click()
+        await page.getByText(/未能确认调整是否生效/).waitFor()
+        assert.deepEqual(await page.locator('.files li summary').allTextContents(),['B.pdf','C.pdf','A.pdf'])
+        assert.equal(await page.evaluate(()=>window.fixture.moves.length),2)
+        await btn('合并 PDF').click();await page.locator('nav [aria-current=page]').filter({hasText:'任务中心'}).waitFor()
+      })
       await step('task recovery keeps source indices and contains wide previews',async()=>{
         await fresh()
         await page.evaluate(()=>{

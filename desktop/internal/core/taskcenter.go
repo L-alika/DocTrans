@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -346,10 +347,44 @@ func (c *TaskCenter) persistLocked() error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	// This same-directory rename is the snapshot commit point. Every
+	// returned error precedes or is the failed replacement itself; nothing
+	// fallible that can turn a completed replacement into an error follows.
+	// The data directory is local and exclusively leased by the desktop.
 	if err := os.Rename(f.Name(), filepath.Join(c.dir, c.storeFile)); err != nil {
 		return err
 	}
 	c.lastPersist = time.Now()
+	return nil
+}
+
+// failedTaskChange differentiates a rejected explicit user operation from a
+// processing failure. A failed pause/cancel has not stopped an active worker.
+func failedTaskChange(err error) error {
+	return fmt.Errorf("任务记录保存失败，本次操作未生效；请检查数据目录后重试（运行中的任务仍按原状态处理）：%w", err)
+}
+
+type taskChange struct {
+	task    BatchTask
+	control batchControl
+}
+
+func captureTaskChange(t *BatchTask, ctl *batchControl) taskChange {
+	// Only commands that edit item fields need to detach the item slice.
+	// Products and nested previews are read-only in these commands. Capture
+	// the original slice identity, so a rollback needs no additional copy.
+	return taskChange{task: *t, control: *ctl}
+}
+
+// Commit explicit task commands while c.mu is still held. The worker cannot
+// observe a tentative control or progress change. Only restore the task and
+// owner changed by this command, not the independently committed queue.
+func (c *TaskCenter) saveTaskChangeLocked(t *BatchTask, ctl *batchControl, previous taskChange) error {
+	if err := c.persistLocked(); err != nil {
+		*t = previous.task
+		*ctl = previous.control
+		return failedTaskChange(err)
+	}
 	return nil
 }
 
@@ -470,6 +505,12 @@ func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 			}
 		}
 	}
+	// Pruning can remove old completed records as part of a create. Work on
+	// detached collection storage until the new snapshot is saved, otherwise a
+	// later unrelated write can make a failed create/prune durable.
+	previousTasks, previousControls, previousSeq := c.tasks, c.controls, c.seq
+	c.tasks = slices.Clone(c.tasks)
+	c.controls = maps.Clone(c.controls)
 	c.seq++
 	var rnd [3]byte
 	rand.Read(rnd[:])
@@ -493,7 +534,10 @@ func (c *TaskCenter) Create(name string, spec BatchSpec, files []File,
 	c.controls[t.ID] = &batchControl{onlyIndex: -1}
 	c.pruneLocked()
 	if err := c.persistLocked(); err != nil {
-		return BatchTask{}, err
+		c.tasks, c.controls, c.seq = previousTasks, previousControls, previousSeq
+		// An attempted create may have allocated an empty output directory.
+		// Never delete from a chosen path or a replaced directory on failure.
+		return BatchTask{}, failedTaskChange(err)
 	}
 	return c.taskViewLocked(t), nil
 }
@@ -585,6 +629,7 @@ func (c *TaskCenter) Control(id, action string) error {
 		return errors.New("任务不存在")
 	}
 	ctl := c.controls[id]
+	previous := captureTaskChange(t, ctl)
 	switch action {
 	case "pause":
 		if !ctl.started || ctl.cancelled {
@@ -608,6 +653,8 @@ func (c *TaskCenter) Control(id, action string) error {
 			c.mu.Unlock()
 			return errors.New("当前任务尚未结束，请先取消并等待处理停止（已保存产物保留）")
 		}
+		previousTasks := c.tasks
+		c.tasks = slices.Clone(c.tasks)
 		for i, x := range c.tasks {
 			if x.ID == id {
 				c.tasks = slices.Delete(c.tasks, i, i+1)
@@ -616,6 +663,11 @@ func (c *TaskCenter) Control(id, action string) error {
 		}
 		delete(c.controls, id)
 		err := c.persistLocked()
+		if err != nil {
+			c.tasks = previousTasks
+			c.controls[id] = ctl
+			err = failedTaskChange(err)
+		}
 		c.mu.Unlock()
 		return err
 	case "resume", "retry":
@@ -641,6 +693,10 @@ func (c *TaskCenter) Control(id, action string) error {
 			}
 			return errors.New("任务已在运行")
 		}
+		// No runner owns this task now. Edit a detached item list until
+		// persistence succeeds; running pause/cancel/resume only change
+		// the task header and control, and require no item-list copy.
+		t.Items = slices.Clone(t.Items)
 		// For per-file tasks a missing output file can be redone on
 		// explicit continue. Whole-batch items instead store a shared
 		// directory here; it is never evidence of a missing product.
@@ -678,7 +734,7 @@ func (c *TaskCenter) Control(id, action string) error {
 		t.Status = "queued"
 		t.Message = "等待处理…"
 		t.UpdatedAt = c.stamp()
-		if err := c.persistLocked(); err != nil {
+		if err := c.saveTaskChangeLocked(t, ctl, previous); err != nil {
 			c.mu.Unlock()
 			return err
 		}
@@ -691,7 +747,7 @@ func (c *TaskCenter) Control(id, action string) error {
 		return errors.New("未知任务操作")
 	}
 	t.UpdatedAt = c.stamp()
-	err := c.persistLocked()
+	err := c.saveTaskChangeLocked(t, ctl, previous)
 	c.mu.Unlock()
 	if err == nil {
 		c.notify(t)
@@ -742,13 +798,16 @@ func (c *TaskCenter) RetryItem(id string, index int) error {
 			return errors.New("该文件已完成，无需重试")
 		}
 	}
+	previous := captureTaskChange(t, ctl)
+	t.Items = slices.Clone(t.Items)
+	item = &t.Items[index]
 	item.Status = "pending"
 	item.Error = ""
 	ctl.cancelled, ctl.paused, ctl.onlyIndex = false, false, index
 	t.Status = "queued"
 	t.Message = "等待重试 " + item.Name
 	t.UpdatedAt = c.stamp()
-	if err := c.persistLocked(); err != nil {
+	if err := c.saveTaskChangeLocked(t, ctl, previous); err != nil {
 		c.mu.Unlock()
 		return err
 	}
